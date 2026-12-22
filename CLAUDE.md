@@ -24,6 +24,8 @@ Defined in [story #1](docs/stories/01-stack.md). No framework, no build step, no
 
 Entered by hand: ARS to BRL cash (exchanged in Brazil) and USD to BRL cash (exchange house).
 
+ARS per USD for USD cash is also entered by hand for now ([story #3](docs/stories/03-cotizacion-dolar-real.md)), until story #9 adds the choice of official, MEP or blue.
+
 Automatic sources, checked on 2026-12-22 (no API key, CORS `*`):
 
 | Rate | Source | Notes |

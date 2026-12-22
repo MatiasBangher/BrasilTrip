@@ -11,4 +11,7 @@ function parseNumber(text) {
 // toFixed removes floating point noise, so an exact half peso is not rounded down later.
 const cashCost = (rate, amount) => Number((parseNumber(rate) * parseNumber(amount)).toFixed(6));
 
+const dollarCost = (brlPerUsd, arsPerUsd, amount) =>
+  Number(((parseNumber(amount) / parseNumber(brlPerUsd)) * parseNumber(arsPerUsd)).toFixed(6));
+
 const isPositive = (text) => parseNumber(text) > 0;
