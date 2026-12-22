@@ -1,0 +1,27 @@
+const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open('brasiltrip').then((cache) => cache.addAll(FILES)));
+});
+
+async function fetchAndSave(request) {
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open('brasiltrip');
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
+// A weak signal can leave a request hanging, so the saved copy wins after 3 seconds.
+async function answer(request) {
+  const network = fetchAndSave(request);
+  const timeout = new Promise((resolve) => setTimeout(resolve, 3000));
+  const response = await Promise.race([network, timeout]).catch(() => undefined);
+  if (response?.ok) return response;
+  return (await caches.match(request)) ?? network;
+}
+
+self.addEventListener('fetch', (event) => {
+  event.respondWith(answer(event.request));
+});
