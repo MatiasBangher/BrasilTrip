@@ -22,6 +22,10 @@ async function answer(request) {
   return (await caches.match(request)) ?? network;
 }
 
+// An old rate must never pass as current, so rates skip the offline copy.
+const RATES = /^https:\/\/(dolarapi\.com|olinda\.bcb\.gov\.br)\//;
+
 self.addEventListener('fetch', (event) => {
+  if (RATES.test(event.request.url)) return;
   event.respondWith(answer(event.request));
 });

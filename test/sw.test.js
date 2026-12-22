@@ -132,3 +132,15 @@ test('a saved screen opens when the server answers with an error', async () => {
   assert.equal(await worker.open('./'), 'v1 of ./');
   assert.equal(await worker.open('other'), 'error page of other');
 });
+
+test('never saves or serves rates from the offline copy', async () => {
+  const worker = loadServiceWorker();
+  await worker.install();
+  const urls = ['https://dolarapi.com/v1/dolares/oficial', 'https://olinda.bcb.gov.br/olinda/servico/PTAX'];
+  for (const url of urls) assert.equal(await worker.open(url), `v1 of ${url}`);
+  for (const url of urls) assert.equal(worker.saved.has(url), false, url);
+
+  worker.network.online = false;
+
+  for (const url of urls) await assert.rejects(worker.open(url), /Failed to fetch/);
+});

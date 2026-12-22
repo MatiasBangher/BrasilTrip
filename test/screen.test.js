@@ -6,9 +6,12 @@ const vm = require('node:vm');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
+// The card row while its rates have not arrived.
+const pendingCard = 'Con tarjeta en pesos: Consultando cotizaciones…';
+
 // Runs the scripts of index.html against a minimal fake DOM, the way a browser would.
 // Passing the same storage again is reopening the app on the same phone.
-function openApp(storage = new Map()) {
+function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   const html = read('index.html');
   const elements = new Map(
     [...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => {
@@ -34,7 +37,15 @@ function openApp(storage = new Map()) {
     const moved = nodes.map((node) => node.id);
     order = [...order.filter((id) => !moved.includes(id)), ...moved];
   };
+  // An item with its own parts reads as its first one; the rest is its detail.
+  const firstPart = new Map(
+    [...items.matchAll(/<li id="([^"]+)">\s*<\w+ id="([^"]+)"/g)].map(([, item, part]) => [item, part]),
+  );
   const context = vm.createContext({
+    fetch,
+    Date,
+    // Unref'd so a rate that never answers does not keep the test run waiting.
+    setTimeout: (...args) => setTimeout(...args).unref?.(),
     document: { getElementById: (id) => elements.get(id) ?? null },
     navigator: {},
     localStorage: {
@@ -57,9 +68,10 @@ function openApp(storage = new Map()) {
 
   const text = (id) => element(id).textContent;
   // What the traveller reads in the list, from top to bottom.
-  const list = () => order.map(text);
+  const reading = (id) => text(firstPart.get(id) ?? id);
+  const list = () => order.map(reading);
 
-  const highlighted = () => order.filter((id) => element(id).className === 'cheapest').map(text);
+  const highlighted = () => order.filter((id) => element(id).className === 'cheapest').map(reading);
 
   // Taps a field and returns the text left selected, which typing would replace.
   const tap = (id) => {
@@ -310,7 +322,7 @@ test('lists cash reais before dollar bills when reais are cheaper', () => {
   app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
 
-  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', 'Con dólar billete: $ 3.750']);
+  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', 'Con dólar billete: $ 3.750', pendingCard]);
 });
 
 test('moves dollar bills first when pesos per dollar drops to 1.300', () => {
@@ -322,7 +334,7 @@ test('moves dollar bills first when pesos per dollar drops to 1.300', () => {
 
   app.type('arsPerUsd', '1.300');
 
-  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.250', 'Con reales en efectivo: $ 3.500']);
+  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.250', 'Con reales en efectivo: $ 3.500', pendingCard]);
 });
 
 test('orders by exact cost when both round to the same peso', () => {
@@ -334,7 +346,7 @@ test('orders by exact cost when both round to the same peso', () => {
   app.type('arsPerUsd', '1.500,05');
   app.type('amount', '10');
 
-  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.000', 'Con reales en efectivo: $ 3.000']);
+  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.000', 'Con reales en efectivo: $ 3.000', pendingCard]);
 });
 
 test('keeps cash reais first on a tie', () => {
@@ -347,7 +359,7 @@ test('keeps cash reais first on a tie', () => {
   // Dollar bills were first; now both cost 3000 pesos.
   app.type('arsPerUsd', '1.500');
 
-  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.000', 'Con dólar billete: $ 3.000']);
+  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.000', 'Con dólar billete: $ 3.000', pendingCard]);
 });
 
 test('lists methods without a cost last, naming what to fix', () => {
@@ -361,27 +373,27 @@ test('lists methods without a cost last, naming what to fix', () => {
 
   for (const invalid of ['', '0', '-280', 'abc']) {
     app.type('rate', invalid);
-    assert.deepEqual(app.list(), ['Con dólar billete: $ 3.750', noRate], `rate "${invalid}"`);
+    assert.deepEqual(app.list(), ['Con dólar billete: $ 3.750', noRate, pendingCard], `rate "${invalid}"`);
   }
 
   app.type('rate', '280');
   for (const invalid of ['', '0', '-5', 'abc']) {
     app.type('brlPerUsd', invalid);
-    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noBrl], `reais "${invalid}"`);
+    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noBrl, pendingCard], `reais "${invalid}"`);
     app.type('brlPerUsd', '5');
     app.type('arsPerUsd', invalid);
-    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noArs], `pesos "${invalid}"`);
+    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noArs, pendingCard], `pesos "${invalid}"`);
     app.type('arsPerUsd', '1.500');
   }
 
   // Neither has a cost: the original order is kept.
   app.type('rate', '');
   app.type('arsPerUsd', '');
-  assert.deepEqual(app.list(), [noRate, noArs]);
+  assert.deepEqual(app.list(), [noRate, noArs, pendingCard]);
 });
 
 test('shows the amount warning once and no costs', () => {
-  const names = ['Con reales en efectivo', 'Con dólar billete'];
+  const names = ['Con reales en efectivo', 'Con dólar billete', pendingCard];
   const app = openApp();
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
@@ -457,4 +469,150 @@ test('selects the written amount when its field is reached without a tap', () =>
   app.type('amount', '12,50');
 
   assert.equal(app.focus('amount'), '12,50');
+});
+
+// Answers like the two real sources; each one can be replaced to simulate a failure.
+function rates({ official = {}, ptax = {} } = {}) {
+  const json = (body) => ({ ok: true, json: async () => body });
+  const requests = [];
+  const fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (url.startsWith('https://dolarapi.com/')) {
+      return official.answer
+        ? official.answer()
+        : json({ venta: 1500, fechaActualizacion: '2026-12-22T18:05:00.000Z', ...official });
+    }
+    return ptax.answer
+      ? ptax.answer()
+      : json({ value: ptax.value ?? [{ cotacaoVenda: 5, dataHoraCotacao: '2026-12-21 13:05:25.166' }] });
+  };
+  return { fetch, requests };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('shows the card at $ 4.875, sorted with the other methods, without typing its rates', async () => {
+  const app = openApp(new Map(), rates().fetch);
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.deepEqual(app.list(), [
+    'Con reales en efectivo: $ 3.500',
+    'Con dólar billete: $ 3.750',
+    'Con tarjeta en pesos: $ 4.875',
+  ]);
+});
+
+test('uses the latest published PTAX from the last 10 days', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T15:00:00Z') });
+  const quote = (cotacaoVenda, day) => ({ cotacaoVenda, dataHoraCotacao: `${day} 13:05:25.166` });
+  const source = rates({ ptax: { value: [quote(4, '2026-12-18'), quote(5, '2026-12-21')] } });
+  const app = openApp(new Map(), source.fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.text('cardCost'), 'Con tarjeta en pesos: $ 4.875');
+  const ptax = source.requests.find(({ url }) => url.includes('bcb.gov.br')).url;
+  assert.match(ptax, /@dataInicial='12-12-2026'&@dataFinalCotacao='12-22-2026'/);
+  // The browser's own cache must not answer with an old rate either.
+  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store']);
+});
+
+test('shows a loading notice and reorders the list when the rates arrive', async () => {
+  let arrive;
+  const waiting = new Promise((resolve) => (arrive = resolve));
+  const official = { ok: true, json: async () => ({ venta: 1000, fechaActualizacion: '2026-12-22T18:05:00.000Z' }) };
+  const app = openApp(new Map(), rates({ official: { answer: () => waiting.then(() => official) } }).fetch);
+  app.type('rate', '280');
+  app.type('amount', '12,50');
+  await settle();
+  assert.equal(app.list()[2], 'Con tarjeta en pesos: Consultando cotizaciones…');
+
+  arrive();
+  await settle();
+
+  assert.equal(app.list()[0], 'Con tarjeta en pesos: $ 3.250');
+});
+
+test('card detail says it is estimated, includes the 30% and dates each rate', async () => {
+  // 02:00 UTC on the 23rd is still the 22nd in Argentina.
+  const source = rates({ official: { fechaActualizacion: '2026-12-23T02:00:00.000Z' } });
+  const app = openApp(new Map(), source.fetch);
+  assert.equal(app.text('cardDetail'), '');
+
+  await settle();
+
+  assert.equal(
+    app.text('cardDetail'),
+    'Estimado, incluye 30% de percepción. Dólar oficial del 22/12/2026. Banco Central de Brasil del 21/12/2026.',
+  );
+});
+
+test('shows the card last with a notice when either rate fails or is incomplete', async () => {
+  const offline = async () => {
+    throw new TypeError('Failed to fetch');
+  };
+  const serverError = async () => ({ ok: false, json: async () => ({ venta: 1500, value: [] }) });
+  const quoted = (changes) => ({ cotacaoVenda: 5, dataHoraCotacao: '2026-12-21 13:05:25.166', ...changes });
+  const failures = {
+    'official offline': { official: { answer: offline } },
+    'official server error': { official: { answer: serverError } },
+    'official without price': { official: { venta: undefined } },
+    'official without date': { official: { fechaActualizacion: undefined } },
+    'PTAX offline': { ptax: { answer: offline } },
+    'PTAX server error': { ptax: { answer: serverError } },
+    'PTAX without quotes': { ptax: { value: [] } },
+    'PTAX without price': { ptax: { value: [{ dataHoraCotacao: '2026-12-21 13:05:25.166' }] } },
+    'PTAX without date': { ptax: { value: [{ cotacaoVenda: 5 }] } },
+    'official price zero': { official: { venta: 0 } },
+    'official price negative': { official: { venta: -1500 } },
+    'official price true': { official: { venta: true } },
+    'official price in an array': { official: { venta: [1500] } },
+    'official date invalid': { official: { fechaActualizacion: 'not-a-date' } },
+    'PTAX price zero': { ptax: { value: [quoted({ cotacaoVenda: 0 })] } },
+    'PTAX price negative': { ptax: { value: [quoted({ cotacaoVenda: -5 })] } },
+    'PTAX price as text': { ptax: { value: [quoted({ cotacaoVenda: '5' })] } },
+    'PTAX date invalid': { ptax: { value: [quoted({ dataHoraCotacao: 'bad-date' })] } },
+    'PTAX date impossible': { ptax: { value: [quoted({ dataHoraCotacao: '2026-99-99 13:05:25' })] } },
+    'PTAX date as number': { ptax: { value: [quoted({ dataHoraCotacao: 1700000000 })] } },
+  };
+
+  for (const [label, failure] of Object.entries(failures)) {
+    const app = openApp(new Map(), rates(failure).fetch);
+    app.type('rate', '280');
+    app.type('amount', '12,50');
+    await settle();
+
+    assert.deepEqual(
+      [app.list()[0], app.list()[2]],
+      ['Con reales en efectivo: $ 3.500', 'Con tarjeta en pesos: No se pudieron obtener las cotizaciones.'],
+      label,
+    );
+    assert.equal(app.text('cardDetail'), '', label);
+  }
+});
+
+test('gives up on a rate that does not answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const app = openApp(new Map(), rates({ ptax: { answer: () => new Promise(() => {}) } }).fetch);
+
+  t.mock.timers.tick(9999);
+  await settle();
+  assert.equal(app.list()[2], pendingCard);
+
+  t.mock.timers.tick(1);
+  await settle();
+  assert.equal(app.list()[2], 'Con tarjeta en pesos: No se pudieron obtener las cotizaciones.');
+});
+
+test('pads PTAX dates, which the Banco Central requires', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2027-01-09T15:00:00Z') });
+  const source = rates();
+  openApp(new Map(), source.fetch);
+
+  const ptax = source.requests.find(({ url }) => url.includes('bcb.gov.br')).url;
+  assert.match(ptax, /@dataInicial='12-30-2026'&@dataFinalCotacao='01-09-2027'/);
 });

@@ -14,4 +14,8 @@ const cashCost = (rate, amount) => Number((parseNumber(rate) * parseNumber(amoun
 const dollarCost = (brlPerUsd, arsPerUsd, amount) =>
   Number(((parseNumber(amount) / parseNumber(brlPerUsd)) * parseNumber(arsPerUsd)).toFixed(6));
 
+// Cards paid in pesos carry a 30% tax perception over the official dollar.
+const cardCost = (brlPerUsd, arsPerUsd, amount) =>
+  Number(((parseNumber(amount) / brlPerUsd) * arsPerUsd * 1.3).toFixed(6));
+
 const isPositive = (text) => parseNumber(text) > 0;

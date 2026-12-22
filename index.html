@@ -16,6 +16,7 @@
   <ol id="options">
     <li id="result"></li>
     <li id="dollarResult"></li>
+    <li id="cardResult"><span id="cardCost"></span><small id="cardDetail"></small></li>
   </ol>
   <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
@@ -31,26 +32,42 @@
     const amountNotice = document.getElementById('amountNotice');
     const options = document.getElementById('options');
     const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
+    const cardResult = document.getElementById('cardResult');
+    const cardLabel = document.getElementById('cardCost');
+    const cardDetail = document.getElementById('cardDetail');
+    let card;
+    let cardNotice = 'Consultando cotizaciones…';
+    const missing = (inputs) => inputs.filter(([input]) => !isPositive(input.value)).map(([, message]) => message);
     const methods = [
       {
         item: result,
         name: 'Con reales en efectivo',
-        rates: [[rate, 'Escribe los pesos por 1 real.']],
+        errors: () => missing([[rate, 'Escribe los pesos por 1 real.']]),
         cost: () => cashCost(rate.value, amount.value),
       },
       {
         item: dollarResult,
         name: 'Con dólar billete',
-        rates: [[brlPerUsd, 'Escribe los reales por 1 dólar.'], [arsPerUsd, 'Escribe los pesos por 1 dólar.']],
+        errors: () => missing([
+          [brlPerUsd, 'Escribe los reales por 1 dólar.'],
+          [arsPerUsd, 'Escribe los pesos por 1 dólar.'],
+        ]),
         cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
+      },
+      {
+        item: cardResult,
+        label: cardLabel,
+        name: 'Con tarjeta en pesos',
+        errors: () => (card ? [] : [cardNotice]),
+        cost: () => cardCost(card.ptax, card.official, amount.value),
       },
     ];
     // A method without a cost counts as Infinity, so it sorts after the ones that have one.
-    function showMethod({ item, name, rates, cost }) {
-      const errors = rates.filter(([input]) => !isPositive(input.value)).map(([, message]) => message);
+    function showMethod({ item, label = item, name, errors: check, cost }) {
+      const errors = check();
       const total = !errors.length && isPositive(amount.value) ? cost() : Infinity;
       const detail = errors.length ? errors.join(' ') : total < Infinity ? pesos(total) : '';
-      item.textContent = detail ? `${name}: ${detail}` : name;
+      label.textContent = detail ? `${name}: ${detail}` : name;
       return { item, total };
     }
     function show() {
@@ -75,7 +92,52 @@
     }
     amount.addEventListener('input', show);
     for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
+    // A weak signal can leave a request hanging.
+    function getJson(url) {
+      const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error('No answer')), 10000));
+      return Promise.race([requestJson(url), timeout]);
+    }
+    async function requestJson(url) {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`${url} answered with an error`);
+      return response.json();
+    }
+    async function loadRates() {
+      const two = (number) => String(number).padStart(2, '0');
+      const day = (date) => `${two(date.getMonth() + 1)}-${two(date.getDate())}-${date.getFullYear()}`;
+      const today = new Date();
+      // No PTAX on weekends or holidays, so several days are requested.
+      const from = new Date(today);
+      from.setDate(from.getDate() - 10);
+      const [official, ptax] = await Promise.all([
+        getJson('https://dolarapi.com/v1/dolares/oficial'),
+        getJson('https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/'
+          + 'CotacaoDolarPeriodo(dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)'
+          + `?@dataInicial='${day(from)}'&@dataFinalCotacao='${day(today)}'&$format=json`),
+      ]);
+      const latest = ptax.value.at(-1);
+      // The sources are not ours: nothing is shown unless every price and date is usable.
+      const isPrice = (value) => Number.isFinite(value) && value > 0;
+      const updatedAt = new Date(official.fechaActualizacion ?? NaN);
+      const publishedOn = String(latest?.dataHoraCotacao).match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+      if (!isPrice(official.venta) || !isPrice(latest?.cotacaoVenda)
+        || Number.isNaN(updatedAt.getTime()) || Number.isNaN(Date.parse(publishedOn))) {
+        throw new Error('Incomplete rates');
+      }
+      card = { official: official.venta, ptax: latest.cotacaoVenda };
+      const updated = updatedAt
+        .toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric' });
+      // PTAX comes as Brazilian local time, so its date is taken as written.
+      const published = publishedOn.split('-').reverse().join('/');
+      cardDetail.textContent = `Estimado, incluye 30% de percepción. Dólar oficial del ${updated}. `
+        + `Banco Central de Brasil del ${published}.`;
+      show();
+    }
     show();
+    loadRates().catch(() => {
+      cardNotice = 'No se pudieron obtener las cotizaciones.';
+      show();
+    });
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>

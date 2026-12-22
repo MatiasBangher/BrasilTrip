@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 // calc.js is a plain browser script, so it is evaluated to reach its functions.
 const code = fs.readFileSync(path.join(__dirname, '..', 'calc.js'), 'utf8');
-const { parseNumber, isPositive, cashCost, dollarCost } = vm.runInNewContext(
-  `${code}\n;({ parseNumber, isPositive, cashCost, dollarCost })`,
+const { parseNumber, isPositive, cashCost, dollarCost, cardCost } = vm.runInNewContext(
+  `${code}\n;({ parseNumber, isPositive, cashCost, dollarCost, cardCost })`,
 );
 
 test('reads comma and dot as decimal separators', () => {
@@ -46,4 +46,8 @@ test('multiplies the rate by the amount', () => {
 
 test('converts reais to dollars and then to pesos', () => {
   assert.equal(dollarCost('5', '1.500', '12,50'), 3750);
+});
+
+test('card cost adds the 30% perception to the official dollar cost', () => {
+  assert.equal(cardCost(5, 1500, '12,50'), 4875);
 });
