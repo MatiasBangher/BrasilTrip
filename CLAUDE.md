@@ -13,7 +13,12 @@ Backlog: [docs/backlog.md](docs/backlog.md)
 
 ## Stack
 
-Not defined yet (story #1).
+Defined in [story #1](docs/stories/01-stack.md). No framework, no build step, no dependencies.
+
+- UI: plain HTML, CSS and JavaScript, installable as a PWA (manifest and service worker).
+- Storage: `localStorage`.
+- Tests: Node's built-in runner (`node --test`). Keep calculations separate from the UI so they can be tested.
+- Hosting: GitHub Pages from `main`. Requires a public repository on GitHub Free.
 
 ## Exchange rates
 
