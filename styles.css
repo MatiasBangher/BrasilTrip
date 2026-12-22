@@ -1,0 +1,93 @@
+/* The cheapest method is a yellow price card, like the offer signs at a Brazilian street market. */
+:root {
+  --ink: #10231a;
+  --paper: #ffffff;
+  --offer: #ffd600;
+  --green: #00662b;
+  --line: #5b6b62;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 28rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.125rem/1.35 system-ui, sans-serif;
+}
+
+/* The header stays small so the result fits above the keyboard. */
+h1 {
+  margin: 0;
+  color: var(--green);
+  font-size: 1.25rem;
+}
+
+h1 + p {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+p {
+  margin: 0 0 0.75rem;
+}
+
+label {
+  display: block;
+  margin-bottom: 0.25rem;
+  font-weight: 600;
+}
+
+input {
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0 0.875rem;
+  border: 2px solid var(--line);
+  border-radius: 0.5rem;
+  color: inherit;
+  font: 700 1.5rem system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+input:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+#amount {
+  min-height: 4rem;
+  font-size: 2rem;
+}
+
+#amountNotice {
+  font-weight: 600;
+}
+
+#amountNotice:empty {
+  display: none;
+}
+
+#options {
+  margin: 0 0 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+#options li {
+  padding: 0.75rem 0.875rem;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+
+#options li.cheapest {
+  border: 3px solid var(--ink);
+  border-radius: 0.25rem;
+  background: var(--offer);
+  font-size: 2rem;
+  font-weight: 800;
+  line-height: 1.15;
+}

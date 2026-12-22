@@ -11,3 +11,6 @@
 9. Como viajero, quiero elegir si mis dólares se valúan a oficial, MEP o blue, para comparar según lo que me cuesta conseguirlos. Requires: #3, #6
 10. Como viajero, quiero que me avise si otra app de Pix tiene mejor cotización que las mías, para decidir si me conviene usarla. Requires: #7
 11. Como viajero, quiero ver el costo de pagar Pix desde mis dólares en Cocos, para saber si me conviene más que Pix en pesos o la tarjeta. Requires: #6, #7
+12. Como viajero, quiero leer el resultado de un vistazo y cargar los datos con una mano, para decidir rápido mientras estoy pagando. Requires: #4
+    - Orden: hacerla justo después de la #4, antes de la #5.
+    - Diseño: usar la skill `frontend-design`. Los estilos van en `styles.css`, sin librerías, y el archivo se agrega a la lista de `sw.js`.

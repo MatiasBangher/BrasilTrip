@@ -4,21 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BrasilTrip</title>
+  <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
   <h1>BrasilTrip</h1>
   <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
-  <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
-  <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
-  <p><label for="arsPerUsd">Pesos por 1 dólar</label> <input id="arsPerUsd" inputmode="decimal"></p>
   <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
   <p id="amountNotice"></p>
   <ol id="options">
     <li id="result"></li>
     <li id="dollarResult"></li>
   </ol>
+  <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
+  <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
+  <p><label for="arsPerUsd">Pesos por 1 dólar</label> <input id="arsPerUsd" inputmode="decimal"></p>
   <script src="calc.js"></script>
   <script>
     const rate = document.getElementById('rate');
@@ -55,6 +56,9 @@
     function show() {
       amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
       const shown = methods.map(showMethod).sort((a, b) => (a.total < b.total ? -1 : a.total > b.total ? 1 : 0));
+      shown.forEach(({ item, total }, index) => {
+        item.className = index === 0 && total < Infinity ? 'cheapest' : '';
+      });
       options.append(...shown.map(({ item }) => item));
     }
     rate.value = localStorage.getItem('rate') ?? '';
@@ -70,6 +74,7 @@
       });
     }
     amount.addEventListener('input', show);
+    for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
     show();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>

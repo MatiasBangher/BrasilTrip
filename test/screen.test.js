@@ -19,6 +19,11 @@ function openApp(storage = new Map()) {
         textContent: '',
         addEventListener: (type, listener) => (listeners[type] = listener),
         input: () => listeners.input?.(),
+        click: () => listeners.click?.(),
+        focus: () => listeners.focus?.(),
+        select() {
+          this.selected = this.value;
+        },
       }];
     }),
   );
@@ -54,7 +59,21 @@ function openApp(storage = new Map()) {
   // What the traveller reads in the list, from top to bottom.
   const list = () => order.map(text);
 
-  return { type, text, list, value: (id) => element(id).value };
+  const highlighted = () => order.filter((id) => element(id).className === 'cheapest').map(text);
+
+  // Taps a field and returns the text left selected, which typing would replace.
+  const tap = (id) => {
+    element(id).click();
+    return element(id).selected;
+  };
+
+  // Reaches a field without tapping it, as the keyboard's next button or Tab does.
+  const focus = (id) => {
+    element(id).focus();
+    return element(id).selected;
+  };
+
+  return { type, tap, focus, text, list, highlighted, value: (id) => element(id).value };
 }
 
 test('shows $ 3.500 for 12,50 reais at 280 pesos per real', () => {
@@ -375,4 +394,67 @@ test('shows the amount warning once and no costs', () => {
     assert.equal(app.text('amountNotice'), 'Escribe un monto mayor que cero.', `amount "${amount}"`);
     assert.deepEqual(app.list(), names, `amount "${amount}"`);
   }
+});
+
+test('shows the amount first, then the methods, then the rates', () => {
+  const html = read('index.html');
+
+  const ids = [...html.matchAll(/id="(amount|options|rate|brlPerUsd|arsPerUsd)"/g)].map(([, id]) => id);
+
+  assert.deepEqual(ids, ['amount', 'options', 'rate', 'brlPerUsd', 'arsPerUsd']);
+});
+
+test('highlights only the cheapest method', () => {
+  const app = openApp();
+
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+
+  assert.deepEqual(app.highlighted(), ['Con reales en efectivo: $ 3.500']);
+});
+
+test('moves the highlight when another method becomes cheapest', () => {
+  const app = openApp();
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+
+  app.type('arsPerUsd', '1.300');
+
+  assert.deepEqual(app.highlighted(), ['Con dólar billete: $ 3.250']);
+});
+
+test('highlights no method when none has a cost', () => {
+  const app = openApp();
+  assert.deepEqual(app.highlighted(), []);
+
+  app.type('rate', '280');
+  app.type('amount', '10');
+  app.type('amount', '');
+
+  assert.deepEqual(app.highlighted(), []);
+});
+
+test('every field opens the numeric keyboard', () => {
+  const fields = read('index.html').match(/<input[^>]*>/g);
+
+  assert.equal(fields.length, 4);
+  for (const field of fields) assert.match(field, /inputmode="decimal"/);
+});
+
+test('selects the written amount when its field is tapped, so typing replaces it', () => {
+  const app = openApp();
+  app.type('amount', '12,50');
+
+  assert.equal(app.tap('amount'), '12,50');
+});
+
+test('selects the written amount when its field is reached without a tap', () => {
+  const app = openApp();
+  app.type('amount', '12,50');
+
+  assert.equal(app.focus('amount'), '12,50');
 });

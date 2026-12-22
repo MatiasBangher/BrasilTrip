@@ -54,9 +54,10 @@ test('first visit saves every file of the initial screen', async () => {
   await worker.install();
 
   assert.match(read('index.html'), /navigator\.serviceWorker\.register\('sw\.js'\)/);
+  assert.match(read('index.html'), /<link rel="stylesheet" href="styles\.css">/);
   assert.deepEqual(
     [...worker.saved.keys()].sort(),
-    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest'],
+    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'styles.css'],
   );
 });
 
