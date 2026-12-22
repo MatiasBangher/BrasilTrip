@@ -14,6 +14,7 @@ function openApp(storage = new Map()) {
     [...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => {
       const listeners = {};
       return [id, {
+        id,
         value: '',
         textContent: '',
         addEventListener: (type, listener) => (listeners[type] = listener),
@@ -21,6 +22,13 @@ function openApp(storage = new Map()) {
       }];
     }),
   );
+  const items = html.match(/<ol id="options">([\s\S]*?)<\/ol>/)?.[1] ?? '';
+  let order = [...items.matchAll(/<li id="([^"]+)"/g)].map(([, id]) => id);
+  // Like the DOM, appending an item that is already in the list moves it to the end.
+  elements.get('options').append = (...nodes) => {
+    const moved = nodes.map((node) => node.id);
+    order = [...order.filter((id) => !moved.includes(id)), ...moved];
+  };
   const context = vm.createContext({
     document: { getElementById: (id) => elements.get(id) ?? null },
     navigator: {},
@@ -42,7 +50,11 @@ function openApp(storage = new Map()) {
     element(id).input();
   };
 
-  return { type, text: (id) => element(id).textContent, value: (id) => element(id).value };
+  const text = (id) => element(id).textContent;
+  // What the traveller reads in the list, from top to bottom.
+  const list = () => order.map(text);
+
+  return { type, text, list, value: (id) => element(id).value };
 }
 
 test('shows $ 3.500 for 12,50 reais at 280 pesos per real', () => {
@@ -91,7 +103,7 @@ test('lets the saved rate be changed', () => {
 });
 
 test('shows no cost and asks for the rate when it is missing or invalid', () => {
-  const message = 'Escribe los pesos por 1 real.';
+  const message = 'Con reales en efectivo: Escribe los pesos por 1 real.';
   const app = openApp();
 
   app.type('amount', '12,50');
@@ -107,26 +119,35 @@ test('shows no cost and asks for the rate when it is missing or invalid', () => 
 test('shows no cost and asks for the amount when it is missing or invalid', () => {
   const message = 'Escribe un monto mayor que cero.';
   const app = openApp();
+  const check = (label) => {
+    assert.equal(app.text('result'), 'Con reales en efectivo', label);
+    assert.equal(app.text('amountNotice'), message, label);
+  };
 
   app.type('rate', '280');
-  assert.equal(app.text('result'), message);
+  check('nothing typed');
 
   for (const amount of ['0', '-10', 'abc', '']) {
     app.type('amount', '10');
     app.type('amount', amount);
-    assert.equal(app.text('result'), message, `amount "${amount}"`);
+    check(`amount "${amount}"`);
   }
 });
 
 test('asks for both when both are wrong', () => {
-  const message = 'Escribe los pesos por 1 real. Escribe un monto mayor que cero.';
+  const rateMessage = 'Con reales en efectivo: Escribe los pesos por 1 real.';
+  const amountMessage = 'Escribe un monto mayor que cero.';
   const app = openApp();
+  const check = () => {
+    assert.equal(app.text('result'), rateMessage);
+    assert.equal(app.text('amountNotice'), amountMessage);
+  };
 
-  assert.equal(app.text('result'), message);
+  check();
 
   app.type('rate', 'abc');
   app.type('amount', '0');
-  assert.equal(app.text('result'), message);
+  check();
 });
 
 test('rounds half a peso up', () => {
@@ -204,14 +225,14 @@ test('lets the saved dollar rates be changed', () => {
 });
 
 test('shows the cash cost and names each missing or invalid dollar rate', () => {
-  const brlMessage = 'Escribe los reales por 1 dólar.';
-  const arsMessage = 'Escribe los pesos por 1 dólar.';
+  const brlMessage = 'Con dólar billete: Escribe los reales por 1 dólar.';
+  const arsMessage = 'Con dólar billete: Escribe los pesos por 1 dólar.';
   const app = openApp();
 
   app.type('rate', '280');
   app.type('amount', '12,50');
   assert.equal(app.text('result'), 'Con reales en efectivo: $ 3.500');
-  assert.equal(app.text('dollarResult'), `${brlMessage} ${arsMessage}`);
+  assert.equal(app.text('dollarResult'), `${brlMessage} Escribe los pesos por 1 dólar.`);
 
   for (const invalid of ['0', '-5', 'abc', '']) {
     app.type('brlPerUsd', invalid);
@@ -234,20 +255,21 @@ test('shows the dollar cost and names the missing or invalid cash rate', () => {
 
   for (const invalid of ['', '0', '-280', 'abc']) {
     app.type('rate', invalid);
-    assert.equal(app.text('result'), 'Escribe los pesos por 1 real.', `rate "${invalid}"`);
+    assert.equal(app.text('result'), 'Con reales en efectivo: Escribe los pesos por 1 real.', `rate "${invalid}"`);
     assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
   }
 });
 
-test('asks for a valid amount in both results', () => {
+test('asks for a valid amount once, keeping each rate notice', () => {
   const message = 'Escribe un monto mayor que cero.';
   const app = openApp();
 
-  // Nothing typed yet: each result already lists what it needs.
+  // Nothing typed yet: each method lists the rates it needs.
   assert.equal(
     app.text('dollarResult'),
-    `Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar. ${message}`,
+    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
   );
+  assert.equal(app.text('amountNotice'), message);
 
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
@@ -255,7 +277,102 @@ test('asks for a valid amount in both results', () => {
   for (const amount of ['', '0', '-10', 'abc']) {
     app.type('amount', '10');
     app.type('amount', amount);
-    assert.equal(app.text('result'), message, `amount "${amount}"`);
-    assert.equal(app.text('dollarResult'), message, `amount "${amount}"`);
+    assert.equal(app.text('result'), 'Con reales en efectivo', `amount "${amount}"`);
+    assert.equal(app.text('dollarResult'), 'Con dólar billete', `amount "${amount}"`);
+    assert.equal(app.text('amountNotice'), message, `amount "${amount}"`);
+  }
+});
+
+test('lists cash reais before dollar bills when reais are cheaper', () => {
+  const app = openApp();
+
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+
+  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', 'Con dólar billete: $ 3.750']);
+});
+
+test('moves dollar bills first when pesos per dollar drops to 1.300', () => {
+  const app = openApp();
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+
+  app.type('arsPerUsd', '1.300');
+
+  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.250', 'Con reales en efectivo: $ 3.500']);
+});
+
+test('orders by exact cost when both round to the same peso', () => {
+  const app = openApp();
+
+  // Exact costs: 3000.20 with reais and 3000.10 with dollar bills.
+  app.type('rate', '300,02');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500,05');
+  app.type('amount', '10');
+
+  assert.deepEqual(app.list(), ['Con dólar billete: $ 3.000', 'Con reales en efectivo: $ 3.000']);
+});
+
+test('keeps cash reais first on a tie', () => {
+  const app = openApp();
+  app.type('rate', '300');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.400');
+  app.type('amount', '10');
+
+  // Dollar bills were first; now both cost 3000 pesos.
+  app.type('arsPerUsd', '1.500');
+
+  assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.000', 'Con dólar billete: $ 3.000']);
+});
+
+test('lists methods without a cost last, naming what to fix', () => {
+  const noRate = 'Con reales en efectivo: Escribe los pesos por 1 real.';
+  const noBrl = 'Con dólar billete: Escribe los reales por 1 dólar.';
+  const noArs = 'Con dólar billete: Escribe los pesos por 1 dólar.';
+  const app = openApp();
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+  app.type('amount', '12,50');
+
+  for (const invalid of ['', '0', '-280', 'abc']) {
+    app.type('rate', invalid);
+    assert.deepEqual(app.list(), ['Con dólar billete: $ 3.750', noRate], `rate "${invalid}"`);
+  }
+
+  app.type('rate', '280');
+  for (const invalid of ['', '0', '-5', 'abc']) {
+    app.type('brlPerUsd', invalid);
+    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noBrl], `reais "${invalid}"`);
+    app.type('brlPerUsd', '5');
+    app.type('arsPerUsd', invalid);
+    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noArs], `pesos "${invalid}"`);
+    app.type('arsPerUsd', '1.500');
+  }
+
+  // Neither has a cost: the original order is kept.
+  app.type('rate', '');
+  app.type('arsPerUsd', '');
+  assert.deepEqual(app.list(), [noRate, noArs]);
+});
+
+test('shows the amount warning once and no costs', () => {
+  const names = ['Con reales en efectivo', 'Con dólar billete'];
+  const app = openApp();
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('arsPerUsd', '1.500');
+
+  for (const amount of ['', '0', '-10', 'abc']) {
+    app.type('amount', '10');
+    assert.equal(app.text('amountNotice'), '');
+    app.type('amount', amount);
+    assert.equal(app.text('amountNotice'), 'Escribe un monto mayor que cero.', `amount "${amount}"`);
+    assert.deepEqual(app.list(), names, `amount "${amount}"`);
   }
 });

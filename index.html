@@ -14,8 +14,11 @@
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
   <p><label for="arsPerUsd">Pesos por 1 dólar</label> <input id="arsPerUsd" inputmode="decimal"></p>
   <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
-  <p id="result"></p>
-  <p id="dollarResult"></p>
+  <p id="amountNotice"></p>
+  <ol id="options">
+    <li id="result"></li>
+    <li id="dollarResult"></li>
+  </ol>
   <script src="calc.js"></script>
   <script>
     const rate = document.getElementById('rate');
@@ -24,48 +27,50 @@
     const brlPerUsd = document.getElementById('brlPerUsd');
     const arsPerUsd = document.getElementById('arsPerUsd');
     const dollarResult = document.getElementById('dollarResult');
+    const amountNotice = document.getElementById('amountNotice');
+    const options = document.getElementById('options');
     const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
-    function showDollarCost() {
-      const errors = [];
-      if (!isPositive(brlPerUsd.value)) errors.push('Escribe los reales por 1 dólar.');
-      if (!isPositive(arsPerUsd.value)) errors.push('Escribe los pesos por 1 dólar.');
-      if (!isPositive(amount.value)) errors.push('Escribe un monto mayor que cero.');
-      if (errors.length) {
-        dollarResult.textContent = errors.join(' ');
-        return;
-      }
-      const cost = dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value);
-      dollarResult.textContent = `Con dólar billete: ${pesos(cost)}`;
+    const methods = [
+      {
+        item: result,
+        name: 'Con reales en efectivo',
+        rates: [[rate, 'Escribe los pesos por 1 real.']],
+        cost: () => cashCost(rate.value, amount.value),
+      },
+      {
+        item: dollarResult,
+        name: 'Con dólar billete',
+        rates: [[brlPerUsd, 'Escribe los reales por 1 dólar.'], [arsPerUsd, 'Escribe los pesos por 1 dólar.']],
+        cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
+      },
+    ];
+    // A method without a cost counts as Infinity, so it sorts after the ones that have one.
+    function showMethod({ item, name, rates, cost }) {
+      const errors = rates.filter(([input]) => !isPositive(input.value)).map(([, message]) => message);
+      const total = !errors.length && isPositive(amount.value) ? cost() : Infinity;
+      const detail = errors.length ? errors.join(' ') : total < Infinity ? pesos(total) : '';
+      item.textContent = detail ? `${name}: ${detail}` : name;
+      return { item, total };
     }
-    function showCost() {
-      const errors = [];
-      if (!isPositive(rate.value)) errors.push('Escribe los pesos por 1 real.');
-      if (!isPositive(amount.value)) errors.push('Escribe un monto mayor que cero.');
-      if (errors.length) {
-        result.textContent = errors.join(' ');
-        return;
-      }
-      const cost = cashCost(rate.value, amount.value);
-      result.textContent = `Con reales en efectivo: ${pesos(cost)}`;
+    function show() {
+      amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
+      const shown = methods.map(showMethod).sort((a, b) => (a.total < b.total ? -1 : a.total > b.total ? 1 : 0));
+      options.append(...shown.map(({ item }) => item));
     }
     rate.value = localStorage.getItem('rate') ?? '';
     rate.addEventListener('input', () => {
       localStorage.setItem('rate', rate.value);
-      showCost();
+      show();
     });
     for (const [input, key] of [[brlPerUsd, 'brlPerUsd'], [arsPerUsd, 'arsPerUsd']]) {
       input.value = localStorage.getItem(key) ?? '';
       input.addEventListener('input', () => {
         localStorage.setItem(key, input.value);
-        showDollarCost();
+        show();
       });
     }
-    amount.addEventListener('input', () => {
-      showCost();
-      showDollarCost();
-    });
-    showCost();
-    showDollarCost();
+    amount.addEventListener('input', show);
+    show();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>
