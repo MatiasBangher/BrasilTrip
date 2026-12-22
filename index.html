@@ -10,7 +10,32 @@
 <body>
   <h1>BrasilTrip</h1>
   <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
+  <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
+  <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
+  <p id="result"></p>
+  <script src="calc.js"></script>
   <script>
+    const rate = document.getElementById('rate');
+    const amount = document.getElementById('amount');
+    const result = document.getElementById('result');
+    function showCost() {
+      const errors = [];
+      if (!isPositive(rate.value)) errors.push('Escribe una cotización mayor que cero.');
+      if (!isPositive(amount.value)) errors.push('Escribe un monto mayor que cero.');
+      if (errors.length) {
+        result.textContent = errors.join(' ');
+        return;
+      }
+      const cost = cashCost(rate.value, amount.value);
+      result.textContent = `Con reales en efectivo: $ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
+    }
+    rate.value = localStorage.getItem('rate') ?? '';
+    rate.addEventListener('input', () => {
+      localStorage.setItem('rate', rate.value);
+      showCost();
+    });
+    amount.addEventListener('input', showCost);
+    showCost();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>

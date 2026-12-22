@@ -1,0 +1,14 @@
+// A dot followed by exactly three digits separates thousands; a comma or any other dot is decimal.
+const THOUSANDS = /^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/;
+const PLAIN = /^\d+(,\d+|\.(\d{1,2}|\d{4,}))?$/;
+
+function parseNumber(text) {
+  if (THOUSANDS.test(text)) return Number(text.replaceAll('.', '').replace(',', '.'));
+  if (PLAIN.test(text)) return Number(text.replace(',', '.'));
+  return NaN;
+}
+
+// toFixed removes floating point noise, so an exact half peso is not rounded down later.
+const cashCost = (rate, amount) => Number((parseNumber(rate) * parseNumber(amount)).toFixed(6));
+
+const isPositive = (text) => parseNumber(text) > 0;
