@@ -44,3 +44,4 @@ Caveats:
 - Check `time` on every CriptoYa quote: some apps return rates that are months old. Never show an outdated rate as current.
 - Conversion charges for Banco del Chaco and Cocos debit cards are unverified.
 - Proposed default USD valuation: MEP for debit, blue for cash.
+- External rates are validated before use; an unusable one shows a notice, never a cost.

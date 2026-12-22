@@ -57,7 +57,7 @@ test('first visit saves every file of the initial screen', async () => {
   assert.match(read('index.html'), /<link rel="stylesheet" href="styles\.css">/);
   assert.deepEqual(
     [...worker.saved.keys()].sort(),
-    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'styles.css'],
+    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'rates.js', 'styles.css'],
   );
 });
 
