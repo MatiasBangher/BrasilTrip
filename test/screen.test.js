@@ -13,6 +13,14 @@ const pendingDebits = [
   'Con débito Cocos: Consultando cotizaciones…',
 ];
 
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+// Only the blue dollar answers, so the other methods stay pending.
+const blueOnly = (blue = { venta: 1500 }) => async (url) => {
+  if (!url.endsWith('/blue')) return new Promise(() => {});
+  return { ok: true, json: async () => ({ fechaActualizacion: '2026-12-22T18:05:00.000Z', ...blue }) };
+};
+
 // Runs the scripts of index.html against a minimal fake DOM, the way a browser would.
 // Passing the same storage again is reopening the app on the same phone.
 function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
@@ -208,98 +216,90 @@ test('rounds half a peso up', () => {
   assert.equal(app.text('result'), 'Con reales en efectivo: $ 32.533');
 });
 
-test('shows $ 3.750 with dollar bills for 12,50 reais at 5 reais and 1.500 pesos per dollar', () => {
-  const app = openApp();
+test('shows $ 3.750 with dollar bills for 12,50 reais at 5 reais and 1.500 pesos per dollar', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
 });
 
-test('shows both costs when all rates are loaded', () => {
-  const app = openApp();
+test('shows both costs when all rates are loaded', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   assert.equal(app.text('result'), 'Con reales en efectivo: $ 3.500');
   assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
 });
 
-test('rounds only the final dollar cost, half a peso up', () => {
-  const app = openApp();
+test('rounds only the final dollar cost, half a peso up', async () => {
+  const blue = { venta: 1431 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('brlPerUsd', '5,30');
-  app.type('arsPerUsd', '1.431');
   app.type('amount', '1,15');
+  await settle();
 
   // The exact cost is 310.50 pesos.
   assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 311');
 });
 
-test('keeps the dollar rates after reopening the app', () => {
+test('keeps the reais per dollar after reopening the app', async () => {
   const phone = new Map();
-  const first = openApp(phone);
-  first.type('brlPerUsd', '5');
-  first.type('arsPerUsd', '1.500');
+  openApp(phone).type('brlPerUsd', '5');
 
-  const reopened = openApp(phone);
+  const reopened = openApp(phone, blueOnly());
+  reopened.type('amount', '12,50');
+  await settle();
 
   assert.equal(reopened.value('brlPerUsd'), '5');
-  assert.equal(reopened.value('arsPerUsd'), '1.500');
-  reopened.type('amount', '12,50');
   assert.equal(reopened.text('dollarResult'), 'Con dólar billete: $ 3.750');
 });
 
-test('lets the saved dollar rates be changed', () => {
+test('lets the saved reais per dollar be changed', async () => {
   const phone = new Map();
-  const first = openApp(phone);
-  first.type('brlPerUsd', '5');
-  first.type('arsPerUsd', '1.500');
+  openApp(phone).type('brlPerUsd', '5');
 
-  const second = openApp(phone);
-  second.type('brlPerUsd', '4');
-  second.type('arsPerUsd', '1.600');
-  const reopened = openApp(phone);
+  openApp(phone).type('brlPerUsd', '4');
+  const reopened = openApp(phone, blueOnly({ venta: 1600 }));
+  reopened.type('amount', '10');
+  await settle();
 
   assert.equal(reopened.value('brlPerUsd'), '4');
-  assert.equal(reopened.value('arsPerUsd'), '1.600');
-  reopened.type('amount', '10');
   assert.equal(reopened.text('dollarResult'), 'Con dólar billete: $ 4.000');
 });
 
-test('shows the cash cost and names each missing or invalid dollar rate', () => {
-  const brlMessage = 'Con dólar billete: Escribe los reales por 1 dólar.';
-  const arsMessage = 'Con dólar billete: Escribe los pesos por 1 dólar.';
-  const app = openApp();
+test('shows the cash cost and names the missing or invalid reais per dollar', async () => {
+  const message = 'Con dólar billete: Escribe los reales por 1 dólar.';
+  const app = openApp(new Map(), blueOnly());
 
   app.type('rate', '280');
   app.type('amount', '12,50');
+  await settle();
   assert.equal(app.text('result'), 'Con reales en efectivo: $ 3.500');
-  assert.equal(app.text('dollarResult'), `${brlMessage} Escribe los pesos por 1 dólar.`);
+  assert.equal(app.text('dollarResult'), message);
 
   for (const invalid of ['0', '-5', 'abc', '']) {
     app.type('brlPerUsd', invalid);
-    app.type('arsPerUsd', '1.500');
-    assert.equal(app.text('dollarResult'), brlMessage, `reais per dollar "${invalid}"`);
-
-    app.type('brlPerUsd', '5');
-    app.type('arsPerUsd', invalid);
-    assert.equal(app.text('dollarResult'), arsMessage, `pesos per dollar "${invalid}"`);
-    assert.equal(app.text('result'), 'Con reales en efectivo: $ 3.500');
+    assert.equal(app.text('dollarResult'), message, `reais per dollar "${invalid}"`);
   }
 });
 
-test('shows the dollar cost and names the missing or invalid cash rate', () => {
-  const app = openApp();
+test('shows the dollar cost and names the missing or invalid cash rate', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   for (const invalid of ['', '0', '-280', 'abc']) {
     app.type('rate', invalid);
@@ -308,20 +308,20 @@ test('shows the dollar cost and names the missing or invalid cash rate', () => {
   }
 });
 
-test('asks for a valid amount once, keeping each rate notice', () => {
+test('asks for a valid amount once, keeping each rate notice', async () => {
   const message = 'Escribe un monto mayor que cero.';
-  const app = openApp();
+  const app = openApp(new Map(), blueOnly());
 
   // Nothing typed yet: each method lists the rates it needs.
   assert.equal(
     app.text('dollarResult'),
-    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+    'Con dólar billete: Escribe los reales por 1 dólar. Consultando cotizaciones…',
   );
   assert.equal(app.text('amountNotice'), message);
 
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
+  await settle();
   for (const amount of ['', '0', '-10', 'abc']) {
     app.type('amount', '10');
     app.type('amount', amount);
@@ -331,62 +331,72 @@ test('asks for a valid amount once, keeping each rate notice', () => {
   }
 });
 
-test('lists cash reais before dollar bills when reais are cheaper', () => {
-  const app = openApp();
+test('lists cash reais before dollar bills when reais are cheaper', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', 'Con dólar billete: $ 3.750', pendingCard, ...pendingDebits]);
 });
 
-test('moves dollar bills first when pesos per dollar drops to 1.300', () => {
-  const app = openApp();
+test('moves dollar bills first when pesos per dollar drops to 1.300', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
 
-  app.type('arsPerUsd', '1.300');
+  await settle();
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
+  blue.venta = 1300;
+  app.comeBack();
+  await settle();
 
   assert.deepEqual(app.list(), ['Con dólar billete: $ 3.250', 'Con reales en efectivo: $ 3.500', pendingCard, ...pendingDebits]);
 });
 
-test('orders by exact cost when both round to the same peso', () => {
-  const app = openApp();
+test('orders by exact cost when both round to the same peso', async () => {
+  const blue = { venta: 1500.05 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   // Exact costs: 3000.20 with reais and 3000.10 with dollar bills.
   app.type('rate', '300,02');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500,05');
   app.type('amount', '10');
+  await settle();
 
   assert.deepEqual(app.list(), ['Con dólar billete: $ 3.000', 'Con reales en efectivo: $ 3.000', pendingCard, ...pendingDebits]);
 });
 
-test('keeps cash reais first on a tie', () => {
-  const app = openApp();
+test('keeps cash reais first on a tie', async () => {
+  const blue = { venta: 1400 };
+  const app = openApp(new Map(), blueOnly(blue));
   app.type('rate', '300');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.400');
   app.type('amount', '10');
 
+  await settle();
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 2.800');
   // Dollar bills were first; now both cost 3000 pesos.
-  app.type('arsPerUsd', '1.500');
+  blue.venta = 1500;
+  app.comeBack();
+  await settle();
 
   assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.000', 'Con dólar billete: $ 3.000', pendingCard, ...pendingDebits]);
 });
 
-test('lists methods without a cost last, naming what to fix', () => {
+test('lists methods without a cost last, naming what to fix', async () => {
   const noRate = 'Con reales en efectivo: Escribe los pesos por 1 real.';
   const noBrl = 'Con dólar billete: Escribe los reales por 1 dólar.';
-  const noArs = 'Con dólar billete: Escribe los pesos por 1 dólar.';
-  const app = openApp();
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   for (const invalid of ['', '0', '-280', 'abc']) {
     app.type('rate', invalid);
@@ -398,23 +408,20 @@ test('lists methods without a cost last, naming what to fix', () => {
     app.type('brlPerUsd', invalid);
     assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noBrl, pendingCard, ...pendingDebits], `reais "${invalid}"`);
     app.type('brlPerUsd', '5');
-    app.type('arsPerUsd', invalid);
-    assert.deepEqual(app.list(), ['Con reales en efectivo: $ 3.500', noArs, pendingCard, ...pendingDebits], `pesos "${invalid}"`);
-    app.type('arsPerUsd', '1.500');
   }
 
   // Neither has a cost: the original order is kept.
   app.type('rate', '');
-  app.type('arsPerUsd', '');
-  assert.deepEqual(app.list(), [noRate, noArs, pendingCard, ...pendingDebits]);
+  app.type('brlPerUsd', '');
+  assert.deepEqual(app.list(), [noRate, noBrl, pendingCard, ...pendingDebits]);
 });
 
-test('shows the amount warning once and no costs', () => {
+test('shows the amount warning once and no costs', async () => {
   const names = ['Con reales en efectivo', 'Con dólar billete', pendingCard, ...pendingDebits];
-  const app = openApp();
+  const app = openApp(new Map(), blueOnly());
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
+  await settle();
 
   for (const amount of ['', '0', '-10', 'abc']) {
     app.type('amount', '10');
@@ -428,30 +435,35 @@ test('shows the amount warning once and no costs', () => {
 test('shows the amount first, then the methods, then the rates', () => {
   const html = read('index.html');
 
-  const ids = [...html.matchAll(/id="(amount|options|rate|brlPerUsd|arsPerUsd)"/g)].map(([, id]) => id);
+  const ids = [...html.matchAll(/id="(amount|options|rate|brlPerUsd)"/g)].map(([, id]) => id);
 
-  assert.deepEqual(ids, ['amount', 'options', 'rate', 'brlPerUsd', 'arsPerUsd']);
+  assert.deepEqual(ids, ['amount', 'options', 'rate', 'brlPerUsd']);
 });
 
-test('highlights only the cheapest method', () => {
-  const app = openApp();
+test('highlights only the cheapest method', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
 
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
+  await settle();
 
   assert.deepEqual(app.highlighted(), ['Con reales en efectivo: $ 3.500']);
 });
 
-test('moves the highlight when another method becomes cheapest', () => {
-  const app = openApp();
+test('moves the highlight when another method becomes cheapest', async () => {
+  const blue = { venta: 1500 };
+  const app = openApp(new Map(), blueOnly(blue));
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
 
-  app.type('arsPerUsd', '1.300');
+  await settle();
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
+  blue.venta = 1300;
+  app.comeBack();
+  await settle();
 
   assert.deepEqual(app.highlighted(), ['Con dólar billete: $ 3.250']);
 });
@@ -470,7 +482,7 @@ test('highlights no method when none has a cost', () => {
 test('every field opens the numeric keyboard', () => {
   const fields = read('index.html').match(/<input[^>]*>/g);
 
-  assert.equal(fields.length, 5);
+  assert.equal(fields.length, 4);
   for (const field of fields) assert.match(field, /inputmode="decimal"/);
 });
 
@@ -489,14 +501,14 @@ test('selects the written amount when its field is reached without a tap', () =>
 });
 
 // Answers like the real sources; each one can be replaced to simulate a failure.
-function rates({ official = {}, mep = {}, ptax = {}, pix = {} } = {}) {
+function rates({ official = {}, mep = {}, blue = {}, ptax = {}, pix = {} } = {}) {
   const json = (body) => ({ ok: true, json: async () => body });
   const requests = [];
   const fetch = async (url, options) => {
     requests.push({ url, options });
     if (url === 'https://criptoya.com/api/pix') return pix.answer ? pix.answer() : json(pix.body ?? pixQuotes());
     if (url.startsWith('https://dolarapi.com/')) {
-      const dollar = url.endsWith('/bolsa') ? mep : official;
+      const dollar = { oficial: official, bolsa: mep, blue }[url.split('/').at(-1)];
       return dollar.answer
         ? dollar.answer()
         : json({ venta: 1500, fechaActualizacion: '2026-12-22T18:05:00.000Z', ...dollar });
@@ -508,13 +520,11 @@ function rates({ official = {}, mep = {}, ptax = {}, pix = {} } = {}) {
   return { fetch, requests };
 }
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('shows the card at $ 4.875, sorted with the other methods, without typing its rates', async () => {
   const app = openApp(new Map(), rates().fetch);
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
   await settle();
 
@@ -539,7 +549,7 @@ test('uses the latest published PTAX from the last 10 days', async (t) => {
   const ptax = source.requests.find(({ url }) => url.includes('bcb.gov.br')).url;
   assert.match(ptax, /@dataInicial='12-12-2026'&@dataFinalCotacao='12-22-2026'/);
   // The browser's own cache must not answer with an old rate either.
-  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store', 'no-store']);
+  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store', 'no-store', 'no-store']);
 });
 
 test('shows a loading notice and reorders the list when the rates arrive', async () => {
@@ -733,7 +743,6 @@ async function openWithEveryMethod(sources) {
   const app = openApp(new Map(), rates(sources).fetch);
   app.type('rate', '280');
   app.type('brlPerUsd', '5');
-  app.type('arsPerUsd', '1.500');
   app.type('amount', '12,50');
   await settle();
   return app;
@@ -820,7 +829,7 @@ test('shows Pix with each app, sorted from Cocos at $ 3.900 to Belo at $ 4.100',
     'Con Pix de Belo: $ 4.100',
     'Con tarjeta en pesos: $ 4.875',
     'Con reales en efectivo: Escribe los pesos por 1 real.',
-    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+    'Con dólar billete: Escribe los reales por 1 dólar.',
   ]);
 });
 
@@ -1001,7 +1010,7 @@ test('reopens with no connection and lists Cocos Pix at $ 3.900 and the card at 
     'Con Pix de Belo: $ 4.100',
     'Con tarjeta en pesos: $ 4.875',
     'Con reales en efectivo: Escribe los pesos por 1 real.',
-    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+    'Con dólar billete: Escribe los reales por 1 dólar.',
   ]);
 });
 
@@ -1196,4 +1205,130 @@ test('ignores saved Pix quotes stored as a list', async () => {
   await settle();
 
   assert.deepEqual(pixRows(app), pixNames.map((name) => `Con Pix de ${name}: ${failed}`));
+});
+
+const threeDollars = { official: { venta: 1500 }, mep: { venta: 1600 }, blue: { venta: 1700 } };
+
+async function openWithThreeDollars(sources = {}, phone = new Map()) {
+  const app = openApp(phone, rates({ ...threeDollars, ...sources }).fetch);
+  app.type('brlPerUsd', '5');
+  app.type('amount', '12,50');
+  await settle();
+  return app;
+}
+
+test('values dollar bills at blue and Chaco debit at MEP when no type was ever chosen', async () => {
+  const app = await openWithThreeDollars();
+
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 4.250');
+  assert.equal(app.text('chacoCost'), 'Con débito Banco del Chaco: $ 4.000');
+});
+
+test('choosing official for dollar bills shows $ 3.750 and reorders, leaving the other costs unchanged', async () => {
+  const app = await openWithThreeDollars();
+  const others = [
+    'Con Pix de Cocos: $ 3.900',
+    'Con Pix de Fiwind: $ 3.950',
+    'Con débito Banco del Chaco: $ 4.000',
+    'Con Pix de Mercado Pago: $ 4.000',
+    'Con Pix de Lemon: $ 4.050',
+    'Con Pix de Belo: $ 4.100',
+    'Con débito Cocos: $ 4.120',
+  ];
+  const rest = ['Con tarjeta en pesos: $ 4.875', 'Con reales en efectivo: Escribe los pesos por 1 real.'];
+  assert.deepEqual(app.list({ pix: true }), [...others, 'Con dólar billete: $ 4.250', ...rest]);
+
+  app.type('cashDollar', 'official');
+
+  assert.deepEqual(app.list({ pix: true }), ['Con dólar billete: $ 3.750', ...others, ...rest]);
+});
+
+test('choosing a type for debit changes both debit cards, leaving dollar bills unchanged', async () => {
+  const app = await openWithThreeDollars();
+  const costs = () => ['dollarResult', 'chacoCost', 'cocosCost'].map((id) => app.text(id).split(': ')[1]);
+
+  app.type('debitDollar', 'blue');
+  assert.deepEqual(costs(), ['$ 4.250', '$ 4.250', '$ 4.378']);
+
+  app.type('debitDollar', 'official');
+  assert.deepEqual(costs(), ['$ 4.250', '$ 3.750', '$ 3.863']);
+});
+
+test('keeps both dollar choices after reopening, with and without connection', async () => {
+  const phone = new Map();
+  const first = await openWithThreeDollars({}, phone);
+  first.type('cashDollar', 'official');
+  first.type('debitDollar', 'blue');
+
+  for (const fetch of [rates(threeDollars).fetch, offline]) {
+    const reopened = openApp(phone, fetch);
+    reopened.type('amount', '12,50');
+    await settle();
+
+    assert.equal(reopened.value('cashDollar'), 'official');
+    assert.equal(reopened.value('debitDollar'), 'blue');
+    assert.equal(reopened.text('dollarResult'), 'Con dólar billete: $ 3.750');
+    assert.equal(reopened.text('chacoCost'), 'Con débito Banco del Chaco: $ 4.250');
+  }
+});
+
+const blueDate = { venta: 1700, fechaActualizacion: '2026-12-20T18:05:00.000Z' };
+
+test('dollar bill detail names the chosen type and its date', async () => {
+  const app = await openWithThreeDollars({ blue: blueDate });
+  assert.equal(app.text('dollarDetail'), 'Dólar blue del 20/12/2026.');
+
+  app.type('cashDollar', 'mep');
+  assert.equal(app.text('dollarDetail'), 'Dólar MEP del 22/12/2026.');
+});
+
+test('debit details name the chosen type and its date', async () => {
+  const app = await openWithThreeDollars({ blue: blueDate });
+
+  app.type('debitDollar', 'blue');
+
+  const dates = 'Dólar blue del 20/12/2026. Banco Central de Brasil del 21/12/2026.';
+  assert.equal(app.text('chacoDetail'), `Estimado, comisión 0%. ${dates}`);
+  assert.equal(app.text('cocosDetail'), `Estimado, comisión 3% (sin confirmar). ${dates}`);
+});
+
+test('a failed chosen type leaves only the methods using it without cost, with no substitute', async () => {
+  const app = await openWithThreeDollars({ blue: { answer: offline } });
+  const debits = () => [app.text('chacoCost'), app.text('cocosCost')];
+
+  assert.equal(app.text('dollarResult'), `Con dólar billete: ${failed}`);
+  assert.equal(app.text('dollarDetail'), '');
+  assert.deepEqual(debits(), ['Con débito Banco del Chaco: $ 4.000', 'Con débito Cocos: $ 4.120']);
+
+  app.type('cashDollar', 'official');
+  app.type('debitDollar', 'blue');
+
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 3.750');
+  assert.deepEqual(debits(), [`Con débito Banco del Chaco: ${failed}`, `Con débito Cocos: ${failed}`]);
+  assert.equal(app.text('chacoDetail'), '');
+  assert.equal(app.text('cardCost'), 'Con tarjeta en pesos: $ 4.875');
+});
+
+test('a saved blue quote is used offline and marked as not updated', async () => {
+  const phone = new Map();
+  await openWithThreeDollars({}, phone);
+
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 4.250');
+  assert.equal(app.text('dollarDetail'), 'Sin actualizar. Dólar blue del 22/12/2026.');
+});
+
+test('a damaged saved dollar choice falls back to the default', async () => {
+  for (const damaged of ['invalido', '']) {
+    const phone = new Map([['cashDollar', damaged], ['debitDollar', damaged]]);
+    const app = await openWithThreeDollars({}, phone);
+
+    assert.equal(app.value('cashDollar'), 'blue', damaged);
+    assert.equal(app.value('debitDollar'), 'mep', damaged);
+    assert.equal(app.text('dollarResult'), 'Con dólar billete: $ 4.250', damaged);
+    assert.equal(app.text('chacoCost'), 'Con débito Banco del Chaco: $ 4.000', damaged);
+  }
 });

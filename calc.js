@@ -12,7 +12,7 @@ function parseNumber(text) {
 const cashCost = (rate, amount) => Number((parseNumber(rate) * parseNumber(amount)).toFixed(6));
 
 const dollarCost = (brlPerUsd, arsPerUsd, amount) =>
-  Number(((parseNumber(amount) / parseNumber(brlPerUsd)) * parseNumber(arsPerUsd)).toFixed(6));
+  Number(((parseNumber(amount) / parseNumber(brlPerUsd)) * arsPerUsd).toFixed(6));
 
 // Debit in dollars: fetched rates are numbers and there is no tax perception.
 const debitCost = (brlPerUsd, arsPerUsd, amount, fee = '0') =>
