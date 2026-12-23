@@ -25,7 +25,7 @@ Defined in [story #1](docs/stories/01-stack.md). No framework, no build step, no
 
 Entered by hand: ARS to BRL cash (exchanged in Brazil) and USD to BRL cash (exchange house).
 
-ARS per USD for USD cash is also entered by hand for now ([story #3](docs/stories/03-cotizacion-dolar-real.md)), until story #9 adds the choice of official, MEP or blue.
+ARS per USD is automatic: the user picks official, MEP or blue, separately for USD cash (default blue) and debit (default MEP). See [story #9](docs/stories/09-valor-del-dolar.md).
 
 Automatic sources, checked on 2026-12-22 (no API key, CORS `*`):
 
@@ -46,5 +46,4 @@ Caveats:
 - Banco del Chaco debit fee: 0%. Its official fee schedule (file dated 2026-09-30) lists no fee for purchases abroad, only for ATMs.
 - Cocos debit fee: entered by hand, 3% by default. It varies: users reported 0.75% to 3% between 2025-04 and 2026-01. No official figure found (checked 2026-12-22).
 - Banco Voii belongs to Grupo Cocos, but its fee schedule does not cover the Cocos card.
-- Proposed default USD valuation: MEP for debit, blue for cash.
 - External rates are validated before use; an unusable one shows a notice, never a cost.
