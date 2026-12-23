@@ -13,13 +13,7 @@
   <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
   <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
   <p id="amountNotice"></p>
-  <ol id="options">
-    <li id="result"></li>
-    <li id="dollarResult"></li>
-    <li id="cardResult"><span id="cardCost"></span><small id="cardDetail"></small></li>
-    <li id="chacoResult"><span id="chacoCost"></span><small id="chacoDetail"></small></li>
-    <li id="cocosResult"><span id="cocosCost"></span><small id="cocosDetail"></small></li>
-  </ol>
+  <ol id="options"></ol>
   <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
   <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
@@ -29,16 +23,11 @@
   <script>
     const rate = document.getElementById('rate');
     const amount = document.getElementById('amount');
-    const result = document.getElementById('result');
     const brlPerUsd = document.getElementById('brlPerUsd');
     const arsPerUsd = document.getElementById('arsPerUsd');
-    const dollarResult = document.getElementById('dollarResult');
     const amountNotice = document.getElementById('amountNotice');
     const options = document.getElementById('options');
     const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
-    const cardResult = document.getElementById('cardResult');
-    const cardLabel = document.getElementById('cardCost');
-    const cardDetail = document.getElementById('cardDetail');
     const cocosFee = document.getElementById('cocosFee');
     // A quote is undefined while loading and null when it could not be obtained.
     const quotes = {};
@@ -51,13 +40,13 @@
     const hasFee = () => parseNumber(cocosFee.value) >= 0;
     const methods = [
       {
-        item: result,
+        id: 'result',
         name: 'Con reales en efectivo',
         errors: () => missing([[rate, 'Escribe los pesos por 1 real.']]),
         cost: () => cashCost(rate.value, amount.value),
       },
       {
-        item: dollarResult,
+        id: 'dollarResult',
         name: 'Con dólar billete',
         errors: () => missing([
           [brlPerUsd, 'Escribe los reales por 1 dólar.'],
@@ -66,27 +55,40 @@
         cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
       },
       {
-        item: cardResult,
-        label: cardLabel,
+        id: 'cardResult',
+        labelId: 'cardCost',
+        detailId: 'cardDetail',
         name: 'Con tarjeta en pesos',
         errors: () => quoteErrors('ptax', 'official'),
         cost: () => cardCost(quotes.ptax.price, quotes.official.price, amount.value),
       },
       {
-        item: document.getElementById('chacoResult'),
-        label: document.getElementById('chacoCost'),
+        id: 'chacoResult',
+        labelId: 'chacoCost',
+        detailId: 'chacoDetail',
         name: 'Con débito Banco del Chaco',
         errors: () => quoteErrors('ptax', 'mep'),
         cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value),
       },
       {
-        item: document.getElementById('cocosResult'),
-        label: document.getElementById('cocosCost'),
+        id: 'cocosResult',
+        labelId: 'cocosCost',
+        detailId: 'cocosDetail',
         name: 'Con débito Cocos',
         errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', 'mep')],
         cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value, cocosFee.value),
       },
     ];
+    const element = (tag, id) => Object.assign(document.createElement(tag), { id });
+    // A method with a detail shows it under its cost.
+    for (const method of methods) {
+      method.item = element('li', method.id);
+      if (method.detailId) {
+        method.label = element('span', method.labelId);
+        method.item.append(method.label, element('small', method.detailId));
+      }
+      options.append(method.item);
+    }
     // A method without a cost counts as Infinity, so it sorts after the ones that have one.
     function showMethod({ item, label = item, name, errors: check, cost }) {
       const errors = check();
@@ -98,7 +100,7 @@
     function showDetails() {
       const { official, mep, ptax } = quotes;
       const bank = ptax && `Banco Central de Brasil del ${ptax.date}.`;
-      cardDetail.textContent = official && ptax
+      document.getElementById('cardDetail').textContent = official && ptax
         ? `Estimado, incluye 30% de percepción. Dólar oficial del ${official.date}. ${bank}` : '';
       const dates = mep && ptax ? `Dólar MEP del ${mep.date}. ${bank}` : '';
       document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;

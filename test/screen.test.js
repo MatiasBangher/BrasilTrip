@@ -17,40 +17,40 @@ const pendingDebits = [
 // Passing the same storage again is reopening the app on the same phone.
 function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   const html = read('index.html');
-  const elements = new Map(
-    [...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => {
-      const listeners = {};
-      return [id, {
-        id,
-        value: '',
-        textContent: '',
-        addEventListener: (type, listener) => (listeners[type] = listener),
-        input: () => listeners.input?.(),
-        click: () => listeners.click?.(),
-        focus: () => listeners.focus?.(),
-        select() {
-          this.selected = this.value;
-        },
-      }];
-    }),
-  );
-  const items = html.match(/<ol id="options">([\s\S]*?)<\/ol>/)?.[1] ?? '';
-  let order = [...items.matchAll(/<li id="([^"]+)"/g)].map(([, id]) => id);
-  // Like the DOM, appending an item that is already in the list moves it to the end.
-  elements.get('options').append = (...nodes) => {
-    const moved = nodes.map((node) => node.id);
-    order = [...order.filter((id) => !moved.includes(id)), ...moved];
+  const elements = new Map();
+  const fakeElement = (id) => {
+    const listeners = {};
+    return {
+      id,
+      value: '',
+      textContent: '',
+      children: [],
+      // Elements created by the app can be found once they are appended.
+      append(...nodes) {
+        for (const node of nodes) elements.set(node.id, node);
+        const moved = new Set(nodes);
+        // Like the DOM, appending an element that is already there moves it to the end.
+        this.children = [...this.children.filter((child) => !moved.has(child)), ...nodes];
+      },
+      addEventListener: (type, listener) => (listeners[type] = listener),
+      input: () => listeners.input?.(),
+      click: () => listeners.click?.(),
+      focus: () => listeners.focus?.(),
+      select() {
+        this.selected = this.value;
+      },
+    };
   };
-  // An item with its own parts reads as its first one; the rest is its detail.
-  const firstPart = new Map(
-    [...items.matchAll(/<li id="([^"]+)">\s*<\w+ id="([^"]+)"/g)].map(([, item, part]) => [item, part]),
-  );
+  for (const [, id] of html.matchAll(/id="([^"]+)"/g)) elements.set(id, fakeElement(id));
   const context = vm.createContext({
     fetch,
     Date,
     // Unref'd so a rate that never answers does not keep the test run waiting.
     setTimeout: (...args) => setTimeout(...args).unref?.(),
-    document: { getElementById: (id) => elements.get(id) ?? null },
+    document: {
+      getElementById: (id) => elements.get(id) ?? null,
+      createElement: () => fakeElement(''),
+    },
     navigator: {},
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
@@ -72,10 +72,11 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
 
   const text = (id) => element(id).textContent;
   // What the traveller reads in the list, from top to bottom.
-  const reading = (id) => text(firstPart.get(id) ?? id);
-  const list = () => order.map(reading);
+  const reading = (item) => (item.children[0] ?? item).textContent;
+  const rows = () => element('options').children;
+  const list = () => rows().map(reading);
 
-  const highlighted = () => order.filter((id) => element(id).className === 'cheapest').map(reading);
+  const highlighted = () => rows().filter((item) => item.className === 'cheapest').map(reading);
 
   // Taps a field and returns the text left selected, which typing would replace.
   const tap = (id) => {
