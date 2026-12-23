@@ -3,27 +3,42 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ff7f4d">
   <title>BrasilTrip</title>
+  <link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
-  <h1>BrasilTrip</h1>
-  <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
-  <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
-  <p id="amountNotice"></p>
-  <ol id="options"></ol>
-  <p id="pixTip"></p>
-  <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
-  <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
-  <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
-  <p><label for="cashDollar">Valor del dólar billete</label> <select id="cashDollar">
-    <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
-  </select></p>
-  <p><label for="debitDollar">Valor de tus dólares en cuenta</label> <select id="debitDollar">
-    <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
-  </select></p>
+  <header>
+    <h1>BrasilTrip</h1>
+    <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
+    <label for="amount">Monto en reales</label>
+    <div class="amount"><span aria-hidden="true">R$</span><input id="amount" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+    <p id="amountNotice"></p>
+  </header>
+  <main>
+    <ol id="options"></ol>
+    <p id="pixTip"></p>
+    <p class="note">Los costos con cotización automática son estimados.</p>
+    <button id="detailsToggle" type="button" aria-controls="options">Ver fechas y fuentes</button>
+    <section>
+      <h2>Tus cotizaciones</h2>
+      <div class="field"><label for="rate">Pesos por 1 real</label><input id="rate" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+      <div class="field"><label for="brlPerUsd">Reales por 1 dólar</label><input id="brlPerUsd" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+      <div class="field"><label for="cocosFee">Comisión de Cocos (%)</label><input id="cocosFee" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+    </section>
+    <section>
+      <h2>Tus dólares</h2>
+      <div class="field"><label for="cashDollar">Valor del dólar billete</label><select id="cashDollar">
+        <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
+      </select></div>
+      <div class="field"><label for="debitDollar">Valor de tus dólares en cuenta</label><select id="debitDollar">
+        <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
+      </select></div>
+    </section>
+  </main>
   <script src="calc.js"></script>
   <script src="rates.js"></script>
   <script>
@@ -43,11 +58,20 @@
       return names.some((name) => !quotes[name]) ? ['Consultando cotizaciones…'] : [];
     };
     const missing = (inputs) => inputs.filter(([input]) => !isPositive(input.value)).map(([, message]) => message);
+    const price = (value) => `$ ${value.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
     // Unlike the other fields, zero is a valid fee.
     const hasFee = () => parseNumber(cocosFee.value) >= 0;
+    const dollarNames = { official: 'oficial', mep: 'MEP', blue: 'blue' };
+    // The default fee is a guess until the traveller types one.
+    const unconfirmed = () => localStorage.getItem('cocosFee') === null;
+    // The hint is the short line always on screen; the dates and sources go in the detail.
     const methods = [
       {
-        id: 'result',
+        id: 'cashItem',
+        labelId: 'result',
+        logo: 'reales.svg',
+        hint: () => `A $ ${rate.value} por real`,
+        quotes: () => [],
         name: 'Con reales en efectivo',
         errors: () => missing([[rate, 'Escribe los pesos por 1 real.']]),
         cost: () => cashCost(rate.value, amount.value),
@@ -56,6 +80,9 @@
         id: 'dollarItem',
         labelId: 'dollarResult',
         detailId: 'dollarDetail',
+        logo: 'dolares.svg',
+        hint: () => `Dólar ${dollarNames[cashDollar.value]} a ${price(quotes[cashDollar.value].price)}`,
+        quotes: () => [quotes[cashDollar.value]],
         name: 'Con dólar billete',
         errors: () => [...missing([[brlPerUsd, 'Escribe los reales por 1 dólar.']]), ...quoteErrors(cashDollar.value)],
         cost: () => dollarCost(brlPerUsd.value, quotes[cashDollar.value].price, amount.value),
@@ -64,6 +91,9 @@
         id: 'cardResult',
         labelId: 'cardCost',
         detailId: 'cardDetail',
+        logo: 'tarjeta.svg',
+        hint: () => 'Incluye 30% de percepción',
+        quotes: () => [quotes.official, quotes.ptax],
         name: 'Con tarjeta en pesos',
         errors: () => quoteErrors('ptax', 'official'),
         cost: () => cardCost(quotes.ptax.price, quotes.official.price, amount.value),
@@ -72,6 +102,9 @@
         id: 'chacoResult',
         labelId: 'chacoCost',
         detailId: 'chacoDetail',
+        logo: 'chaco.webp',
+        hint: () => `Dólar ${dollarNames[debitDollar.value]}, comisión 0%`,
+        quotes: () => [quotes[debitDollar.value], quotes.ptax],
         name: 'Con débito Banco del Chaco',
         errors: () => quoteErrors('ptax', debitDollar.value),
         cost: () => debitCost(quotes.ptax.price, quotes[debitDollar.value].price, amount.value),
@@ -80,6 +113,9 @@
         id: 'cocosResult',
         labelId: 'cocosCost',
         detailId: 'cocosDetail',
+        logo: 'cocos.webp',
+        hint: () => `Dólar ${dollarNames[debitDollar.value]}, comisión ${cocosFee.value}%${unconfirmed() ? ' sin confirmar' : ''}`,
+        quotes: () => [quotes[debitDollar.value], quotes.ptax],
         name: 'Con débito Cocos',
         errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', debitDollar.value)],
         cost: () => debitCost(quotes.ptax.price, quotes[debitDollar.value].price, amount.value, cocosFee.value),
@@ -97,13 +133,17 @@
       return !quote.stale && isExpired(quote.quotedAt) ? ['Cotización de más de 24 horas.'] : [];
     };
     const pixApps = [
-      ['mercadopago', 'Mercado Pago'], ['cocos', 'Cocos'], ['belopix', 'Belo'], ['lemoncashpix', 'Lemon'], ['fiwind', 'Fiwind'],
+      ['mercadopago', 'Mercado Pago', 'mercadopago.webp'], ['cocos', 'Cocos', 'cocos.webp'], ['belopix', 'Belo', 'belo.webp'],
+      ['lemoncashpix', 'Lemon', 'lemon.webp'], ['fiwind', 'Fiwind', 'fiwind.webp'],
     ];
-    for (const [key, app] of pixApps) {
+    for (const [key, app, logo] of pixApps) {
       methods.push({
         id: `${key}PixResult`,
         labelId: `${key}PixCost`,
         detailId: `${key}PixDetail`,
+        logo,
+        hint: () => `A ${price(quotes.pix[key].price)} por real`,
+        quotes: () => [quotes.pix?.[key]],
         name: `Con Pix de ${app}`,
         errors: () => pixErrors(key),
         cost: () => pixCost(quotes.pix[key].price, amount.value),
@@ -117,30 +157,57 @@
       id: 'cocosUsdPixResult',
       labelId: 'cocosUsdPixCost',
       detailId: 'cocosUsdPixDetail',
+      logo: 'cocos.webp',
+      hint: () => `Dólar ${dollarNames[debitDollar.value]}`,
+      quotes: () => [quotes[debitDollar.value], quotes.pixUsd?.cocos],
       name: 'Con Pix de Cocos con dólares',
       errors: () => pixUsdErrors(),
       // Same calculation as a debit with no fee: none is documented for Pix.
       cost: () => debitCost(quotes.pixUsd.cocos.price, quotes[debitDollar.value].price, amount.value),
     });
-    const element = (tag, id) => Object.assign(document.createElement(tag), { id });
-    // A method with a detail shows it under its cost.
+    const element = (tag, properties) => Object.assign(document.createElement(tag), properties);
+    // The full sentence stays in the label for screen readers; the styles show only its parts.
     for (const method of methods) {
-      method.item = element('li', method.id);
-      if (method.detailId) {
-        method.label = element('span', method.labelId);
-        method.item.append(method.label, element('small', method.detailId));
-      }
+      const [preposition, ...name] = method.name.split(' ');
+      method.item = element('li', { id: method.id });
+      method.label = element('span', { id: method.labelId, className: 'label' });
+      method.separator = element('span', { className: 'spoken' });
+      method.value = element('span', {});
+      method.label.append(
+        element('span', { className: 'spoken', textContent: `${preposition} ` }),
+        element('span', { className: 'name', textContent: name.join(' ') }),
+        method.separator,
+        method.value,
+      );
+      method.hintLine = element('span', { className: 'hint' });
+      method.staleMark = element('span', { className: 'stale' });
+      method.difference = element('span', { className: 'difference' });
+      method.item.append(
+        element('img', { className: 'logo', src: `logos/${method.logo}`, alt: '', width: 48, height: 48 }),
+        method.label,
+        method.difference,
+        method.hintLine,
+        method.staleMark,
+      );
+      if (method.detailId) method.item.append(element('small', { id: method.detailId }));
       options.append(method.item);
     }
     // A method without a cost counts as Infinity, so it sorts after the ones that have one.
-    function showMethod({ item, label = item, name, errors: check, cost }) {
-      const errors = check();
-      const total = !errors.length && isPositive(amount.value) ? cost() : Infinity;
-      const detail = errors.length ? errors.join(' ') : total < Infinity ? pesos(total) : '';
-      label.textContent = detail ? `${name}: ${detail}` : name;
-      return { item, total };
+    function showMethod(method) {
+      const errors = method.errors();
+      const total = !errors.length && isPositive(amount.value) ? method.cost() : Infinity;
+      method.value.textContent = errors.length ? errors.join(' ') : total < Infinity ? pesos(total) : '';
+      method.value.className = errors.length ? 'notice' : 'cost';
+      method.separator.textContent = method.value.textContent ? ': ' : '';
+      method.hintLine.textContent = errors.length ? '' : method.hint();
+      method.staleMark.textContent = !errors.length && method.quotes().some((quote) => quote?.stale) ? 'Sin actualizar' : '';
+      return { method, item: method.item, total };
     }
-    const dollarNames = { official: 'oficial', mep: 'MEP', blue: 'blue' };
+    // Subtracted as shown on screen, so the numbers always add up.
+    function showDifference({ method, total }, best) {
+      const extra = Math.round(total) - Math.round(best);
+      method.difference.textContent = total === Infinity ? '' : extra ? `+${pesos(extra)}` : 'El más barato';
+    }
     const mark = (...used) => (used.some((quote) => quote?.stale) ? 'Sin actualizar. ' : '');
     function showDetails() {
       const { official, ptax } = quotes;
@@ -154,10 +221,8 @@
       const dates = debit && ptax
         ? `${mark(debit, ptax)}Dólar ${dollarNames[debitDollar.value]} del ${debit.date}. ${bank}` : '';
       document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;
-      // The default fee is a guess until the traveller types one.
-      const unconfirmed = localStorage.getItem('cocosFee') === null ? ' (sin confirmar)' : '';
       document.getElementById('cocosDetail').textContent = dates && hasFee()
-        ? `Estimado, comisión ${cocosFee.value}%${unconfirmed}. ${dates}` : '';
+        ? `Estimado, comisión ${cocosFee.value}%${unconfirmed() ? ' (sin confirmar)' : ''}. ${dates}` : '';
     }
     function showPixDetails() {
       for (const [key] of pixApps) {
@@ -179,7 +244,7 @@
       personalpay: 'Personal Pay', ripiopix: 'Ripio', wayni: 'Wayni', caipi: 'Caipi', decrypto: 'Decrypto',
       satoshitango: 'SatoshiTango', pluscrypto: 'Plus Crypto',
     };
-    const myApps = new Map(pixApps);
+    const myApps = new Map(pixApps.map(([key, app]) => [key, app]));
     // The best app that is not one of mine, when it beats all of them.
     function showPixTip() {
       // Only current quotes compete, on both sides.
@@ -209,6 +274,7 @@
       shown.forEach(({ item, total }, index) => {
         item.className = index === 0 && total < Infinity ? 'cheapest' : '';
       });
+      for (const row of shown) showDifference(row, shown[0].total);
       showDetails();
       showPixDetails();
       showPixUsdDetail();
@@ -239,6 +305,12 @@
       });
     }
     amount.addEventListener('input', show);
+    const detailsToggle = document.getElementById('detailsToggle');
+    detailsToggle.addEventListener('click', () => {
+      const open = options.className !== 'detailed';
+      options.className = open ? 'detailed' : '';
+      detailsToggle.textContent = open ? 'Ocultar fechas y fuentes' : 'Ver fechas y fuentes';
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') refresh();
     });

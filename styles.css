@@ -1,30 +1,62 @@
-/* The cheapest method is a yellow price card, like the offer signs at a Brazilian street market. */
+/* Papaya: the flesh frames the amount, the leaf marks the cheapest method.
+   The rest stays neutral, so the wallet logos keep their own colors. */
+@font-face {
+  font-family: Figtree;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url("fonts/figtree.woff2") format("woff2");
+}
+
 :root {
-  --ink: #10231a;
-  --paper: #ffffff;
-  --offer: #ffd600;
-  --green: #00662b;
-  --line: #5b6b62;
+  --ink: #17241d;
+  --muted: #52635a;
+  --ground: #f2f6f3;
+  --surface: #ffffff;
+  --line: #dbe4de;
+  --field: #7a8b81;
+  --papaya: #ff7f4d;
+  --leaf: #0b5138;
+  --leaf-soft: #cfe9dc;
+  --amber: #ffe7c2;
+  --amber-ink: #703a00;
+  accent-color: var(--leaf);
 }
 
 * {
   box-sizing: border-box;
 }
 
+::selection {
+  background: var(--leaf);
+  color: #ffffff;
+}
+
 body {
-  max-width: 28rem;
-  margin: 0 auto;
-  padding: 0.75rem 1rem 2rem;
-  background: var(--paper);
+  margin: 0;
+  background: var(--ground);
   color: var(--ink);
-  font: 1.125rem/1.35 system-ui, sans-serif;
+  font: 500 1rem/1.35 Figtree, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+}
+
+header,
+main {
+  padding-inline: max(1rem, calc(50% - 15rem));
 }
 
 /* The header stays small so the result fits above the keyboard. */
+header {
+  padding-block: 0.75rem 1rem;
+  background: var(--papaya);
+}
+
 h1 {
   margin: 0;
-  color: var(--green);
-  font-size: 1.25rem;
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 h1 + p {
@@ -32,74 +64,319 @@ h1 + p {
   font-size: 0.875rem;
 }
 
-p {
-  margin: 0 0 0.75rem;
-}
-
-label {
+header label {
   display: block;
   margin-bottom: 0.25rem;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 input,
 select {
-  width: 100%;
-  min-height: 3.5rem;
-  padding: 0 0.875rem;
-  border: 2px solid var(--line);
-  border-radius: 0.5rem;
+  min-height: 3rem;
+  border: 1.5px solid var(--field);
+  border-radius: 0.75rem;
+  background: var(--surface);
   color: inherit;
-  font: 700 1.5rem system-ui, sans-serif;
+  font: 700 1.125rem Figtree, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
+  caret-color: var(--leaf);
 }
 
-input:focus-visible,
-select:focus-visible {
-  outline: 3px solid var(--green);
+input::placeholder {
+  color: #6b7a72;
+  opacity: 1;
+}
+
+:focus-visible {
+  outline: 3px solid var(--leaf);
   outline-offset: 2px;
 }
 
+.amount {
+  position: relative;
+}
+
+.amount span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 1.5rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
 #amount {
+  width: 100%;
   min-height: 4rem;
-  font-size: 2rem;
+  padding: 0 1rem 0 3.5rem;
+  border-color: transparent;
+  border-radius: 1rem;
+  font-size: 2.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 #amountNotice {
-  font-weight: 600;
+  margin: 0.5rem 0 0;
+  font-weight: 700;
 }
 
-#amountNotice:empty {
-  display: none;
-}
-
+#amountNotice:empty,
 #pixTip:empty {
   display: none;
 }
 
+main {
+  padding-block: 1rem 2.5rem;
+}
+
 #options {
-  margin: 0 0 2rem;
+  margin: 0;
   padding: 0;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: var(--surface);
   list-style: none;
 }
 
 #options li {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+  align-items: baseline;
+  min-height: 4.5rem;
   padding: 0.75rem 0.875rem;
-  border-bottom: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
+  align-content: center;
 }
 
-#options li.cheapest {
-  border: 3px solid var(--ink);
-  border-radius: 0.25rem;
-  background: var(--offer);
-  font-size: 2rem;
+#options li + li {
+  border-top: 1px solid var(--line);
+}
+
+.logo {
+  grid-row: 1 / span 3;
+  align-self: center;
+  display: block;
+  border-radius: 0.75rem;
+  /* Keeps white logos visible on the white list. */
+  box-shadow: inset 0 0 0 1px var(--line);
+  outline: 1px solid rgb(23 36 29 / 0.12);
+  outline-offset: -1px;
+}
+
+.label {
+  display: contents;
+}
+
+.name {
+  grid-column: 2;
+  grid-row: 1;
+  font-weight: 700;
+}
+
+.name::first-letter {
+  text-transform: uppercase;
+}
+
+.cost {
+  grid-column: 3;
+  grid-row: 1;
+  font-size: 1.1875rem;
   font-weight: 800;
-  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.notice,
+.hint {
+  grid-column: 2;
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.notice {
+  grid-column: 2 / -1;
+}
+
+.difference {
+  grid-column: 3;
+  grid-row: 2;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stale {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: start;
+  margin-top: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.hint:empty,
+.difference:empty,
+.stale:empty,
+small:empty {
+  display: none;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: pre;
 }
 
 #options small {
-  display: block;
+  display: none;
+  grid-column: 2 / -1;
+  grid-row: 4;
+  margin-top: 0.375rem;
+  color: var(--muted);
   font-size: 0.875rem;
-  font-weight: 400;
+}
+
+#options.detailed small:not(:empty) {
+  display: block;
+}
+
+/* Name, then the cost on its own line, as large as the screen allows. */
+#options li.cheapest {
+  padding-block: 1rem;
+  background: var(--leaf);
+  color: #ffffff;
+}
+
+.cheapest .logo {
+  width: 3.5rem;
+  height: 3.5rem;
+}
+
+#options li.cheapest {
+  grid-template-columns: 3.5rem minmax(0, 1fr) auto;
+}
+
+.cheapest .name {
+  font-size: 1.0625rem;
+}
+
+.cheapest .cost {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  /* Shrinks on narrow phones, so a cost in millions is never cut. */
+  font-size: min(2.5rem, 9.5vw);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  text-align: left;
+}
+
+.cheapest .difference {
+  grid-row: 1;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--leaf-soft);
+  color: var(--leaf);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.cheapest .hint {
+  grid-column: 2 / -1;
+  grid-row: 3;
+}
+
+.cheapest .stale {
+  grid-row: 4;
+}
+
+#options .cheapest small {
+  grid-row: 5;
+}
+
+.cheapest .hint,
+#options .cheapest small {
+  color: var(--leaf-soft);
+}
+
+#pixTip {
+  margin: 0.75rem 0 0;
+  padding: 0.875rem 1rem;
+  border-radius: 1rem;
+  background: var(--leaf-soft);
+}
+
+.note {
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+button {
+  min-height: 3rem;
+  margin-left: -0.875rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: none;
+  color: var(--leaf);
+  font: 700 1rem Figtree, system-ui, sans-serif;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  cursor: pointer;
+}
+
+button:hover,
+button:active {
+  background: var(--leaf-soft);
+}
+
+h2 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.1875rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 0 0.875rem;
+}
+
+.field input {
+  text-align: right;
+}
+
+.field select {
+  appearance: none;
+  padding-right: 2.25rem;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2317241d' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.75rem center / 1rem;
 }

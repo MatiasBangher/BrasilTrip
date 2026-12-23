@@ -1,4 +1,9 @@
-const FILES = ['./', 'index.html', 'calc.js', 'rates.js', 'styles.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = [
+  './', 'index.html', 'calc.js', 'rates.js', 'styles.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png',
+  'fonts/figtree.woff2',
+  'logos/reales.svg', 'logos/dolares.svg', 'logos/tarjeta.svg', 'logos/chaco.webp', 'logos/cocos.webp',
+  'logos/mercadopago.webp', 'logos/belo.webp', 'logos/lemon.webp', 'logos/fiwind.webp',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open('brasiltrip').then((cache) => cache.addAll(FILES)));

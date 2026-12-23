@@ -57,7 +57,12 @@ test('first visit saves every file of the initial screen', async () => {
   assert.match(read('index.html'), /<link rel="stylesheet" href="styles\.css">/);
   assert.deepEqual(
     [...worker.saved.keys()].sort(),
-    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'rates.js', 'styles.css'],
+    [
+      './', 'calc.js', 'fonts/figtree.woff2', 'icon-192.png', 'icon-512.png', 'index.html',
+      'logos/belo.webp', 'logos/chaco.webp', 'logos/cocos.webp', 'logos/dolares.svg', 'logos/fiwind.webp',
+      'logos/lemon.webp', 'logos/mercadopago.webp', 'logos/reales.svg', 'logos/tarjeta.svg',
+      'manifest.webmanifest', 'rates.js', 'styles.css',
+    ],
   );
 });
 
