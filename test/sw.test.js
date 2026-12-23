@@ -144,3 +144,15 @@ test('never saves or serves rates from the offline copy', async () => {
 
   for (const url of urls) await assert.rejects(worker.open(url), /Failed to fetch/);
 });
+
+test('never saves or serves Pix quotes from the offline copy', async () => {
+  const worker = loadServiceWorker();
+  await worker.install();
+  const url = 'https://criptoya.com/api/pix';
+  assert.equal(await worker.open(url), `v1 of ${url}`);
+  assert.equal(worker.saved.has(url), false);
+
+  worker.network.online = false;
+
+  await assert.rejects(worker.open(url), /Failed to fetch/);
+});

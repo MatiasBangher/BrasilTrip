@@ -17,41 +17,46 @@ const pendingDebits = [
 // Passing the same storage again is reopening the app on the same phone.
 function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   const html = read('index.html');
-  const elements = new Map(
-    [...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => {
-      const listeners = {};
-      return [id, {
-        id,
-        value: '',
-        textContent: '',
-        addEventListener: (type, listener) => (listeners[type] = listener),
-        input: () => listeners.input?.(),
-        click: () => listeners.click?.(),
-        focus: () => listeners.focus?.(),
-        select() {
-          this.selected = this.value;
-        },
-      }];
-    }),
-  );
-  const items = html.match(/<ol id="options">([\s\S]*?)<\/ol>/)?.[1] ?? '';
-  let order = [...items.matchAll(/<li id="([^"]+)"/g)].map(([, id]) => id);
-  // Like the DOM, appending an item that is already in the list moves it to the end.
-  elements.get('options').append = (...nodes) => {
-    const moved = nodes.map((node) => node.id);
-    order = [...order.filter((id) => !moved.includes(id)), ...moved];
+  const elements = new Map();
+  const fakeElement = (id) => {
+    const listeners = {};
+    return {
+      id,
+      value: '',
+      textContent: '',
+      children: [],
+      // Elements created by the app can be found once they are appended.
+      append(...nodes) {
+        for (const node of nodes) elements.set(node.id, node);
+        const moved = new Set(nodes);
+        // Like the DOM, appending an element that is already there moves it to the end.
+        this.children = [...this.children.filter((child) => !moved.has(child)), ...nodes];
+      },
+      addEventListener: (type, listener) => (listeners[type] = listener),
+      input: () => listeners.input?.(),
+      click: () => listeners.click?.(),
+      focus: () => listeners.focus?.(),
+      select() {
+        this.selected = this.value;
+      },
+    };
   };
-  // An item with its own parts reads as its first one; the rest is its detail.
-  const firstPart = new Map(
-    [...items.matchAll(/<li id="([^"]+)">\s*<\w+ id="([^"]+)"/g)].map(([, item, part]) => [item, part]),
-  );
+  for (const [, id] of html.matchAll(/id="([^"]+)"/g)) elements.set(id, fakeElement(id));
+  const documentListeners = {};
+  const windowListeners = {};
   const context = vm.createContext({
     fetch,
     Date,
     // Unref'd so a rate that never answers does not keep the test run waiting.
     setTimeout: (...args) => setTimeout(...args).unref?.(),
-    document: { getElementById: (id) => elements.get(id) ?? null },
+    document: {
+      getElementById: (id) => elements.get(id) ?? null,
+      createElement: () => fakeElement(''),
+      addEventListener: (type, listener) => (documentListeners[type] = listener),
+      visibilityState: 'visible',
+    },
     navigator: {},
+    addEventListener: (type, listener) => (windowListeners[type] = listener),
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, String(value)),
@@ -72,10 +77,12 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
 
   const text = (id) => element(id).textContent;
   // What the traveller reads in the list, from top to bottom.
-  const reading = (id) => text(firstPart.get(id) ?? id);
-  const list = () => order.map(reading);
+  const reading = (item) => (item.children[0] ?? item).textContent;
+  const rows = () => element('options').children;
+  // Pix rows are left out unless a test asks for them.
+  const list = ({ pix = false } = {}) => rows().map(reading).filter((row) => pix || !row.startsWith('Con Pix de '));
 
-  const highlighted = () => order.filter((id) => element(id).className === 'cheapest').map(reading);
+  const highlighted = () => rows().filter((item) => item.className === 'cheapest').map(reading);
 
   // Taps a field and returns the text left selected, which typing would replace.
   const tap = (id) => {
@@ -89,7 +96,13 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
     return element(id).selected;
   };
 
-  return { type, tap, focus, text, list, highlighted, value: (id) => element(id).value };
+  // Returns to the app after it was in the background.
+  const comeBack = () => documentListeners.visibilitychange?.();
+
+  // The phone recovers the connection.
+  const reconnect = () => windowListeners.online?.();
+
+  return { type, tap, focus, comeBack, reconnect, text, list, highlighted, value: (id) => element(id).value };
 }
 
 test('shows $ 3.500 for 12,50 reais at 280 pesos per real', () => {
@@ -476,11 +489,12 @@ test('selects the written amount when its field is reached without a tap', () =>
 });
 
 // Answers like the real sources; each one can be replaced to simulate a failure.
-function rates({ official = {}, mep = {}, ptax = {} } = {}) {
+function rates({ official = {}, mep = {}, ptax = {}, pix = {} } = {}) {
   const json = (body) => ({ ok: true, json: async () => body });
   const requests = [];
   const fetch = async (url, options) => {
     requests.push({ url, options });
+    if (url === 'https://criptoya.com/api/pix') return pix.answer ? pix.answer() : json(pix.body ?? pixQuotes());
     if (url.startsWith('https://dolarapi.com/')) {
       const dollar = url.endsWith('/bolsa') ? mep : official;
       return dollar.answer
@@ -525,7 +539,7 @@ test('uses the latest published PTAX from the last 10 days', async (t) => {
   const ptax = source.requests.find(({ url }) => url.includes('bcb.gov.br')).url;
   assert.match(ptax, /@dataInicial='12-12-2026'&@dataFinalCotacao='12-22-2026'/);
   // The browser's own cache must not answer with an old rate either.
-  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store']);
+  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store', 'no-store']);
 });
 
 test('shows a loading notice and reorders the list when the rates arrive', async () => {
@@ -782,4 +796,404 @@ test('shows no cost when a dollar date is not a date text', async () => {
 
     for (const id of ['cardCost', 'chacoCost', 'cocosCost']) assert.match(app.text(id), /No se pudieron/, `${id} ${label}`);
   }
+});
+
+// A CriptoYa answer: the price in pesos of 1 real in each app, quoted right now unless a time is given.
+function pixQuotes(changes = {}, time = Math.floor(Date.now() / 1000)) {
+  const prices = { mercadopago: 320, cocos: 312, belopix: 328, lemoncashpix: 324, fiwind: 316 };
+  const quotes = Object.entries(prices).map(([app, ask]) => [app, { 'BRL-ARS': { ask, bid: ask, time } }]);
+  return { ...Object.fromEntries(quotes), ...changes };
+}
+
+test('shows Pix with each app, sorted from Cocos at $ 3.900 to Belo at $ 4.100', async () => {
+  const app = openApp(new Map(), rates({ pix: { body: pixQuotes() } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.deepEqual(app.list({ pix: true }), [
+    'Con débito Banco del Chaco: $ 3.750',
+    'Con débito Cocos: $ 3.863',
+    'Con Pix de Cocos: $ 3.900',
+    'Con Pix de Fiwind: $ 3.950',
+    'Con Pix de Mercado Pago: $ 4.000',
+    'Con Pix de Lemon: $ 4.050',
+    'Con Pix de Belo: $ 4.100',
+    'Con tarjeta en pesos: $ 4.875',
+    'Con reales en efectivo: Escribe los pesos por 1 real.',
+    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+  ]);
+});
+
+test('Pix detail says estimated and gives the date and time of its quote', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T19:00:00Z') });
+  const at = (iso) => ({ 'BRL-ARS': { ask: 312, time: Date.parse(iso) / 1000 } });
+  // 02:00 UTC on the 22nd is still the 21st in Argentina.
+  const body = pixQuotes({ cocos: at('2026-12-22T18:05:00Z'), belopix: at('2026-12-22T02:00:00Z') });
+  const app = openApp(new Map(), rates({ pix: { body } }).fetch);
+
+  await settle();
+
+  assert.equal(app.text('cocosPixDetail'), 'Estimado. Cotización del 22/12/2026, 15:05.');
+  assert.equal(app.text('belopixPixDetail'), 'Estimado. Cotización del 21/12/2026, 23:00.');
+});
+
+const pixNames = ['Mercado Pago', 'Cocos', 'Belo', 'Lemon', 'Fiwind'];
+const pixRows = (app) => app.list({ pix: true }).filter((row) => row.startsWith('Con Pix de '));
+
+test('shows a loading notice for each app until the quotes arrive', () => {
+  const app = openApp();
+  app.type('amount', '12,50');
+
+  assert.deepEqual(pixRows(app), pixNames.map((name) => `Con Pix de ${name}: Consultando cotizaciones…`));
+});
+
+// The five apps with their costs for 12,50 reais, one of them replaced by a notice and listed last.
+const pixRowsWithout = (name, notice) => [
+  'Con Pix de Cocos: $ 3.900',
+  'Con Pix de Fiwind: $ 3.950',
+  'Con Pix de Mercado Pago: $ 4.000',
+  'Con Pix de Lemon: $ 4.050',
+  'Con Pix de Belo: $ 4.100',
+].filter((row) => !row.startsWith(`Con Pix de ${name}:`)).concat(`Con Pix de ${name}: ${notice}`);
+
+async function openWithPix(body) {
+  const app = openApp(new Map(), rates({ pix: { body } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+  return app;
+}
+
+test('an app missing from the answer has no cost, says why and is listed last', async () => {
+  for (const cocos of [undefined, null, {}, { 'USD-BRL': { bid: 5 } }]) {
+    const app = await openWithPix(pixQuotes({ cocos }));
+    const label = JSON.stringify(cocos);
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Sin cotización.'), label);
+    // Nothing with a cost is listed after it.
+    assert.equal(app.list({ pix: true }).filter((row) => row.includes('$')).length, 7, label);
+    assert.ok(app.list({ pix: true }).indexOf('Con Pix de Cocos: Sin cotización.') >= 7, label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('an app with an invalid price or date has no cost and says why', async () => {
+  const time = Math.floor(Date.now() / 1000);
+  const invalid = [
+    { time },
+    { ask: 0, time },
+    { ask: -312, time },
+    { ask: '312', time },
+    { ask: true, time },
+    { ask: [312], time },
+    { ask: 312 },
+    { ask: 312, time: 0 },
+    { ask: 312, time: String(time) },
+    { ask: 312, time: 1e20 },
+  ];
+
+  for (const quote of invalid) {
+    const app = await openWithPix(pixQuotes({ cocos: { 'BRL-ARS': quote } }));
+    const label = JSON.stringify(quote);
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización inválida.'), label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('a quote older than 24 hours has no cost and says why', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const aged = (seconds) => pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time: now / 1000 - seconds } } });
+
+  const exactly = await openWithPix(aged(24 * 60 * 60));
+  assert.equal(pixRows(exactly)[0], 'Con Pix de Cocos: $ 3.900');
+
+  const older = await openWithPix(aged(24 * 60 * 60 + 1));
+  assert.deepEqual(pixRows(older), pixRowsWithout('Cocos', 'Cotización de más de 24 horas.'));
+  assert.equal(older.text('cocosPixDetail'), '');
+});
+
+test('a failed Pix query leaves only the Pix apps without cost', async () => {
+  const failures = {
+    offline: offline,
+    'server error': async () => ({ ok: false, json: async () => pixQuotes() }),
+    'empty body': async () => ({ ok: true, json: async () => null }),
+  };
+
+  for (const [label, answer] of Object.entries(failures)) {
+    const app = await openWithEveryMethod({ pix: { answer } });
+
+    assert.deepEqual(app.list({ pix: true }), [
+      'Con reales en efectivo: $ 3.500',
+      'Con dólar billete: $ 3.750',
+      'Con débito Banco del Chaco: $ 3.750',
+      'Con débito Cocos: $ 3.863',
+      'Con tarjeta en pesos: $ 4.875',
+      ...pixNames.map((name) => `Con Pix de ${name}: ${failed}`),
+    ], label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('a quote dated in the future has no cost and says why', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+
+  // The second one is today's time sent in milliseconds instead of seconds.
+  for (const time of [now / 1000 + 24 * 60 * 60, now]) {
+    const app = await openWithPix(pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time } } }));
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización inválida.'), `time ${time}`);
+  }
+});
+
+test('a quote that turns 24 hours old with the app open loses its cost', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const time = now / 1000 - (23 * 60 + 59) * 60;
+  const app = openApp(new Map(), rates({ pix: { body: pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time } } }) } }).fetch);
+  await settle();
+
+  t.mock.timers.setTime(now + 2 * 60 * 1000);
+  app.type('amount', '12,50');
+
+  assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización de más de 24 horas.'));
+  assert.equal(app.text('cocosPixDetail'), '');
+});
+
+test('a quote up to 5 minutes ahead of the phone clock is still valid', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const ahead = (seconds) => pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time: now / 1000 + seconds } } });
+
+  assert.equal(pixRows(await openWithPix(ahead(5 * 60)))[0], 'Con Pix de Cocos: $ 3.900');
+  assert.deepEqual(pixRows(await openWithPix(ahead(5 * 60 + 1))), pixRowsWithout('Cocos', 'Cotización inválida.'));
+});
+
+test('coming back to the app marks a cost that expired meanwhile', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const app = await openWithPix(pixQuotes({}, now / 1000));
+
+  t.mock.timers.setTime(now + 25 * 60 * 60 * 1000);
+  app.comeBack();
+
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+  assert.match(app.text('cocosPixDetail'), /Sin actualizar\./);
+});
+
+test('reopens with no connection and lists Cocos Pix at $ 3.900 and the card at $ 4.875', async () => {
+  const phone = new Map();
+  openApp(phone, rates().fetch);
+  await settle();
+
+  const reopened = openApp(phone, offline);
+  reopened.type('amount', '12,50');
+  await settle();
+
+  assert.deepEqual(reopened.list({ pix: true }), [
+    'Con débito Banco del Chaco: $ 3.750',
+    'Con débito Cocos: $ 3.863',
+    'Con Pix de Cocos: $ 3.900',
+    'Con Pix de Fiwind: $ 3.950',
+    'Con Pix de Mercado Pago: $ 4.000',
+    'Con Pix de Lemon: $ 4.050',
+    'Con Pix de Belo: $ 4.100',
+    'Con tarjeta en pesos: $ 4.875',
+    'Con reales en efectivo: Escribe los pesos por 1 real.',
+    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+  ]);
+});
+
+const atNow = (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  return now;
+};
+
+// Opens the app once with connection, so the phone keeps the quotes.
+async function phoneWithQuotes(sources) {
+  const phone = new Map();
+  openApp(phone, rates(sources).fetch);
+  await settle();
+  return phone;
+}
+
+test('details of saved quotes say they are not updated and give their date', async (t) => {
+  atNow(t);
+  const app = openApp(await phoneWithQuotes(), offline);
+  await settle();
+
+  assert.equal(app.text('cardDetail'), 'Estimado, incluye 30% de percepción. Sin actualizar. Dólar oficial del 22/12/2026. Banco Central de Brasil del 21/12/2026.');
+  assert.equal(app.text('chacoDetail'), 'Estimado, comisión 0%. Sin actualizar. Dólar MEP del 22/12/2026. Banco Central de Brasil del 21/12/2026.');
+  assert.equal(app.text('cocosDetail'), 'Estimado, comisión 3% (sin confirmar). Sin actualizar. Dólar MEP del 22/12/2026. Banco Central de Brasil del 21/12/2026.');
+  assert.equal(app.text('cocosPixDetail'), 'Estimado. Sin actualizar. Cotización del 22/12/2026, 16:00.');
+});
+
+test('a saved quote older than 24 hours keeps its cost, marked', async (t) => {
+  const now = atNow(t);
+  const phone = await phoneWithQuotes();
+  t.mock.timers.setTime(now + 25 * 60 * 60 * 1000);
+
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+  assert.equal(app.text('cocosPixDetail'), 'Estimado. Sin actualizar. Cotización del 22/12/2026, 16:00.');
+});
+
+test('shows saved costs before the network answers', async () => {
+  const phone = await phoneWithQuotes();
+
+  const app = openApp(phone);
+
+  // Read before typing anything, which would redraw the screen.
+  assert.match(app.text('cardDetail'), /Sin actualizar\./);
+  app.type('rate', '280');
+  app.type('amount', '12,50');
+
+  assert.ok(app.list().includes('Con tarjeta en pesos: $ 4.875'));
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+});
+
+test('new quotes reorder the list and clear the mark only on updated methods', async (t) => {
+  atNow(t);
+  const phone = await phoneWithQuotes();
+
+  const app = openApp(phone, rates({ official: { venta: 1000 }, mep: { answer: offline }, pix: { answer: offline } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.list()[0], 'Con tarjeta en pesos: $ 3.250');
+  assert.equal(app.text('cardDetail'), 'Estimado, incluye 30% de percepción. Dólar oficial del 22/12/2026. Banco Central de Brasil del 21/12/2026.');
+  assert.match(app.text('chacoDetail'), /Sin actualizar\./);
+  assert.match(app.text('cocosPixDetail'), /Sin actualizar\./);
+});
+
+test('a Pix app without a usable new quote keeps the saved one, marked', async (t) => {
+  const now = atNow(t);
+  for (const cocos of [undefined, { 'BRL-ARS': { ask: 0, time: now / 1000 } }]) {
+    const phone = await phoneWithQuotes();
+    const app = openApp(phone, rates({ pix: { body: pixQuotes({ cocos }) } }).fetch);
+    app.type('amount', '12,50');
+    await settle();
+    const label = JSON.stringify(cocos);
+
+    assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900', label);
+    assert.match(app.text('cocosPixDetail'), /Sin actualizar\./, label);
+    assert.doesNotMatch(app.text('belopixPixDetail'), /Sin actualizar\./, label);
+  }
+});
+
+test('a quote the source delivers older than 24 hours still has no cost', async (t) => {
+  const now = atNow(t);
+  const phone = await phoneWithQuotes();
+  const old = { 'BRL-ARS': { ask: 300, time: now / 1000 - 25 * 60 * 60 } };
+
+  const app = openApp(phone, rates({ pix: { body: pixQuotes({ cocos: old }) } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+  assert.equal(pixRows(app).at(-1), 'Con Pix de Cocos: Cotización de más de 24 horas.');
+
+  // It is not saved either: with no connection the last current one is shown.
+  const reopened = openApp(phone, offline);
+  reopened.type('amount', '12,50');
+  await settle();
+  assert.equal(pixRows(reopened)[0], 'Con Pix de Cocos: $ 3.900');
+});
+
+test('ignores damaged saved quotes', async () => {
+  const notDated = JSON.stringify({ price: 1500 });
+  for (const damaged of ['not json', 'null', '5', '{}', '{"price":"x","date":"21/12/2026"}', notDated, '{"cocos":null}']) {
+    const phone = new Map(['official', 'mep', 'ptax', 'pix'].map((name) => [`quote.${name}`, damaged]));
+
+    const app = openApp(phone, offline);
+    app.type('amount', '12,50');
+    await settle();
+
+    assert.equal(app.text('cardCost'), `Con tarjeta en pesos: ${failed}`, damaged);
+    assert.ok(app.list({ pix: true }).every((row) => !row.includes('$')), damaged);
+    assert.equal(app.text('cardDetail'), '', damaged);
+
+    // The next good answer replaces the damaged data.
+    const online = openApp(phone, rates().fetch);
+    online.type('amount', '12,50');
+    await settle();
+    assert.equal(online.text('cardCost'), 'Con tarjeta en pesos: $ 4.875', damaged);
+    assert.equal(pixRows(online)[0], 'Con Pix de Cocos: $ 3.900', damaged);
+  }
+});
+
+test('coming back to the app fetches the quotes again', async () => {
+  const official = {};
+  const app = openApp(new Map(), rates({ official }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  official.venta = 1000;
+  app.comeBack();
+  await settle();
+
+  assert.equal(app.text('cardCost'), 'Con tarjeta en pesos: $ 3.250');
+  assert.doesNotMatch(app.text('cardDetail'), /Sin actualizar\./);
+});
+
+test('recovering the connection fetches the quotes again', async () => {
+  const official = { answer: offline };
+  const app = openApp(new Map(), rates({ official }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  delete official.answer;
+  app.reconnect();
+  await settle();
+
+  assert.equal(app.text('cardCost'), 'Con tarjeta en pesos: $ 4.875');
+});
+
+test('Pix recovers after opening with no connection and nothing saved', async () => {
+  const pix = { answer: offline };
+  const app = openApp(new Map(), rates({ pix }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  delete pix.answer;
+  app.reconnect();
+  await settle();
+
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+});
+
+test('an expired Pix quote never becomes a saved one', async (t) => {
+  const now = atNow(t);
+  const pix = { body: { cocos: { 'BRL-ARS': { ask: 200, time: now / 1000 - 25 * 60 * 60 } } } };
+  const app = openApp(new Map(), rates({ pix }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  pix.body = {};
+  app.comeBack();
+  await settle();
+
+  assert.ok(pixRows(app).includes('Con Pix de Cocos: Sin cotización.'), pixRows(app).join(' | '));
+});
+
+test('ignores a saved quote with an empty date', async () => {
+  const damaged = JSON.stringify({ price: 1500, date: '' });
+  const phone = new Map(['official', 'ptax'].map((name) => [`quote.${name}`, damaged]));
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.text('cardCost'), `Con tarjeta en pesos: ${failed}`);
+});
+
+test('ignores saved Pix quotes stored as a list', async () => {
+  const phone = new Map([['quote.pix', JSON.stringify([{ price: 312, date: '22/12/2026' }])]]);
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.deepEqual(pixRows(app), pixNames.map((name) => `Con Pix de ${name}: ${failed}`));
 });

@@ -42,3 +42,25 @@ async function loadPtax() {
   // PTAX comes as Brazilian local time, so its date is taken as written.
   return { price: latest.cotacaoVenda, date: publishedOn.split('-').reverse().join('/') };
 }
+
+// One request brings the price in pesos of 1 real in every app.
+// Checked on every calculation, because the app can stay open for days.
+const isExpired = (quotedAt) => Date.now() - quotedAt > 24 * 60 * 60 * 1000;
+
+async function loadPix() {
+  const quotes = await getJson('https://criptoya.com/api/pix');
+  return Object.fromEntries(Object.entries(quotes).map(([app, quote]) => {
+    if (!quote?.['BRL-ARS']) return [app, undefined];
+    const { ask, time } = quote['BRL-ARS'];
+    // CriptoYa gives the time in seconds.
+    const quotedAt = new Date(isPrice(time) ? time * 1000 : NaN);
+    // The phone clock can be a few minutes behind. A date further ahead is wrong.
+    const ahead = quotedAt - Date.now() > 5 * 60 * 1000;
+    if (!isPrice(ask) || Number.isNaN(quotedAt.getTime()) || ahead) return [app, { error: 'Cotización inválida.' }];
+    const date = quotedAt.toLocaleString('es-AR', {
+      timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    return [app, { price: ask, date, quotedAt }];
+  }));
+}

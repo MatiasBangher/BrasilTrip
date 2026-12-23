@@ -13,13 +13,7 @@
   <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
   <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
   <p id="amountNotice"></p>
-  <ol id="options">
-    <li id="result"></li>
-    <li id="dollarResult"></li>
-    <li id="cardResult"><span id="cardCost"></span><small id="cardDetail"></small></li>
-    <li id="chacoResult"><span id="chacoCost"></span><small id="chacoDetail"></small></li>
-    <li id="cocosResult"><span id="cocosCost"></span><small id="cocosDetail"></small></li>
-  </ol>
+  <ol id="options"></ol>
   <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
   <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
@@ -29,16 +23,11 @@
   <script>
     const rate = document.getElementById('rate');
     const amount = document.getElementById('amount');
-    const result = document.getElementById('result');
     const brlPerUsd = document.getElementById('brlPerUsd');
     const arsPerUsd = document.getElementById('arsPerUsd');
-    const dollarResult = document.getElementById('dollarResult');
     const amountNotice = document.getElementById('amountNotice');
     const options = document.getElementById('options');
     const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
-    const cardResult = document.getElementById('cardResult');
-    const cardLabel = document.getElementById('cardCost');
-    const cardDetail = document.getElementById('cardDetail');
     const cocosFee = document.getElementById('cocosFee');
     // A quote is undefined while loading and null when it could not be obtained.
     const quotes = {};
@@ -51,13 +40,13 @@
     const hasFee = () => parseNumber(cocosFee.value) >= 0;
     const methods = [
       {
-        item: result,
+        id: 'result',
         name: 'Con reales en efectivo',
         errors: () => missing([[rate, 'Escribe los pesos por 1 real.']]),
         cost: () => cashCost(rate.value, amount.value),
       },
       {
-        item: dollarResult,
+        id: 'dollarResult',
         name: 'Con dólar billete',
         errors: () => missing([
           [brlPerUsd, 'Escribe los reales por 1 dólar.'],
@@ -66,27 +55,63 @@
         cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
       },
       {
-        item: cardResult,
-        label: cardLabel,
+        id: 'cardResult',
+        labelId: 'cardCost',
+        detailId: 'cardDetail',
         name: 'Con tarjeta en pesos',
         errors: () => quoteErrors('ptax', 'official'),
         cost: () => cardCost(quotes.ptax.price, quotes.official.price, amount.value),
       },
       {
-        item: document.getElementById('chacoResult'),
-        label: document.getElementById('chacoCost'),
+        id: 'chacoResult',
+        labelId: 'chacoCost',
+        detailId: 'chacoDetail',
         name: 'Con débito Banco del Chaco',
         errors: () => quoteErrors('ptax', 'mep'),
         cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value),
       },
       {
-        item: document.getElementById('cocosResult'),
-        label: document.getElementById('cocosCost'),
+        id: 'cocosResult',
+        labelId: 'cocosCost',
+        detailId: 'cocosDetail',
         name: 'Con débito Cocos',
         errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', 'mep')],
         cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value, cocosFee.value),
       },
     ];
+    // Each app is checked on its own, so a bad quote does not affect the others.
+    const pixErrors = (key) => {
+      const errors = quoteErrors('pix');
+      if (errors.length) return errors;
+      const quote = quotes.pix[key];
+      if (!quote) return ['Sin cotización.'];
+      if (quote.error) return [quote.error];
+      // A saved quote shows its cost at any age, marked as not updated.
+      return !quote.stale && isExpired(quote.quotedAt) ? ['Cotización de más de 24 horas.'] : [];
+    };
+    const pixApps = [
+      ['mercadopago', 'Mercado Pago'], ['cocos', 'Cocos'], ['belopix', 'Belo'], ['lemoncashpix', 'Lemon'], ['fiwind', 'Fiwind'],
+    ];
+    for (const [key, app] of pixApps) {
+      methods.push({
+        id: `${key}PixResult`,
+        labelId: `${key}PixCost`,
+        detailId: `${key}PixDetail`,
+        name: `Con Pix de ${app}`,
+        errors: () => pixErrors(key),
+        cost: () => pixCost(quotes.pix[key].price, amount.value),
+      });
+    }
+    const element = (tag, id) => Object.assign(document.createElement(tag), { id });
+    // A method with a detail shows it under its cost.
+    for (const method of methods) {
+      method.item = element('li', method.id);
+      if (method.detailId) {
+        method.label = element('span', method.labelId);
+        method.item.append(method.label, element('small', method.detailId));
+      }
+      options.append(method.item);
+    }
     // A method without a cost counts as Infinity, so it sorts after the ones that have one.
     function showMethod({ item, label = item, name, errors: check, cost }) {
       const errors = check();
@@ -95,17 +120,24 @@
       label.textContent = detail ? `${name}: ${detail}` : name;
       return { item, total };
     }
+    const mark = (...used) => (used.some((quote) => quote?.stale) ? 'Sin actualizar. ' : '');
     function showDetails() {
       const { official, mep, ptax } = quotes;
       const bank = ptax && `Banco Central de Brasil del ${ptax.date}.`;
-      cardDetail.textContent = official && ptax
-        ? `Estimado, incluye 30% de percepción. Dólar oficial del ${official.date}. ${bank}` : '';
-      const dates = mep && ptax ? `Dólar MEP del ${mep.date}. ${bank}` : '';
+      document.getElementById('cardDetail').textContent = official && ptax
+        ? `Estimado, incluye 30% de percepción. ${mark(official, ptax)}Dólar oficial del ${official.date}. ${bank}` : '';
+      const dates = mep && ptax ? `${mark(mep, ptax)}Dólar MEP del ${mep.date}. ${bank}` : '';
       document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;
       // The default fee is a guess until the traveller types one.
       const unconfirmed = localStorage.getItem('cocosFee') === null ? ' (sin confirmar)' : '';
       document.getElementById('cocosDetail').textContent = dates && hasFee()
         ? `Estimado, comisión ${cocosFee.value}%${unconfirmed}. ${dates}` : '';
+    }
+    function showPixDetails() {
+      for (const [key] of pixApps) {
+        document.getElementById(`${key}PixDetail`).textContent = pixErrors(key).length
+          ? '' : `Estimado. ${mark(quotes.pix[key])}Cotización del ${quotes.pix[key].date}.`;
+      }
     }
     function show() {
       amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
@@ -114,6 +146,7 @@
         item.className = index === 0 && total < Infinity ? 'cheapest' : '';
       });
       showDetails();
+      showPixDetails();
       options.append(...shown.map(({ item }) => item));
     }
     cocosFee.value = localStorage.getItem('cocosFee') ?? '3';
@@ -134,19 +167,70 @@
       });
     }
     amount.addEventListener('input', show);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') refresh();
+    });
     for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
+    // A quote read from the device stays marked until a new one replaces it.
+    const stale = (quote) => quote && { ...quote, stale: true };
+    const isUsable = (quote) => isPrice(quote?.price) && typeof quote.date === 'string' && quote.date !== '';
+    // Returns undefined for data that is missing or damaged.
+    function readSaved(name) {
+      let saved;
+      try {
+        saved = JSON.parse(localStorage.getItem(`quote.${name}`));
+      } catch {
+        return undefined;
+      }
+      if (name !== 'pix') return isUsable(saved) ? stale(saved) : undefined;
+      const apps = Object.entries(Array.isArray(saved) ? {} : saved ?? {}).filter(([, quote]) => isUsable(quote));
+      return apps.length ? Object.fromEntries(apps.map(([app, quote]) => [app, stale(quote)])) : undefined;
+    }
+    // An app without a usable quote keeps the last one it had.
+    function keepLast(previous, latest) {
+      // One the source delivered already expired is never kept.
+      const isGood = (quote) => quote?.price && (quote.stale || !isExpired(quote.quotedAt));
+      const kept = Object.entries(previous ?? {}).filter(([app, quote]) => isGood(quote) && !latest[app]?.price);
+      return { ...latest, ...Object.fromEntries(kept.map(([app, quote]) => [app, stale(quote)])) };
+    }
+    // Only current quotes are saved, so an expired one does not replace a good one.
+    function save(name, quote) {
+      const current = ([, app]) => app?.stale || !isExpired(app?.quotedAt);
+      const saved = name === 'pix'
+        ? keepLast(readSaved('pix'), Object.fromEntries(Object.entries(quote).filter(current)))
+        : quote;
+      localStorage.setItem(`quote.${name}`, JSON.stringify(saved));
+    }
+    function restore() {
+      for (const name of ['official', 'mep', 'ptax', 'pix']) {
+        const saved = readSaved(name);
+        if (saved) quotes[name] = saved;
+      }
+    }
     // Each quote arrives on its own, so one failure does not take the others with it.
+    // The last quote of each source is kept on the device, to work with no connection.
     function load(name, request) {
-      const save = (quote) => {
+      const update = (quote) => {
         quotes[name] = quote;
         show();
       };
-      request.then(save, () => save(null));
+      request.then((latest) => {
+        const quote = name === 'pix' ? keepLast(quotes.pix, latest) : latest;
+        save(name, quote);
+        update(quote);
+      }, () => update(quotes[name] ?? null));
     }
-    show();
-    load('official', loadDollar('oficial'));
-    load('mep', loadDollar('bolsa'));
-    load('ptax', loadPtax());
+    // Saved quotes show at once, and the new ones replace them as they arrive.
+    function refresh() {
+      restore();
+      show();
+      load('official', loadDollar('oficial'));
+      load('mep', loadDollar('bolsa'));
+      load('ptax', loadPtax());
+      load('pix', loadPix());
+    }
+    addEventListener('online', refresh);
+    refresh();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>
