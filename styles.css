@@ -42,7 +42,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+select {
   width: 100%;
   min-height: 3.5rem;
   padding: 0 0.875rem;
@@ -53,7 +54,8 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid var(--green);
   outline-offset: 2px;
 }

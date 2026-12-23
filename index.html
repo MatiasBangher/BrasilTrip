@@ -17,14 +17,20 @@
   <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
   <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
-  <p><label for="arsPerUsd">Pesos por 1 dólar</label> <input id="arsPerUsd" inputmode="decimal"></p>
+  <p><label for="cashDollar">Valor del dólar billete</label> <select id="cashDollar">
+    <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
+  </select></p>
+  <p><label for="debitDollar">Valor del dólar para débito</label> <select id="debitDollar">
+    <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
+  </select></p>
   <script src="calc.js"></script>
   <script src="rates.js"></script>
   <script>
     const rate = document.getElementById('rate');
     const amount = document.getElementById('amount');
     const brlPerUsd = document.getElementById('brlPerUsd');
-    const arsPerUsd = document.getElementById('arsPerUsd');
+    const cashDollar = document.getElementById('cashDollar');
+    const debitDollar = document.getElementById('debitDollar');
     const amountNotice = document.getElementById('amountNotice');
     const options = document.getElementById('options');
     const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
@@ -46,13 +52,12 @@
         cost: () => cashCost(rate.value, amount.value),
       },
       {
-        id: 'dollarResult',
+        id: 'dollarItem',
+        labelId: 'dollarResult',
+        detailId: 'dollarDetail',
         name: 'Con dólar billete',
-        errors: () => missing([
-          [brlPerUsd, 'Escribe los reales por 1 dólar.'],
-          [arsPerUsd, 'Escribe los pesos por 1 dólar.'],
-        ]),
-        cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
+        errors: () => [...missing([[brlPerUsd, 'Escribe los reales por 1 dólar.']]), ...quoteErrors(cashDollar.value)],
+        cost: () => dollarCost(brlPerUsd.value, quotes[cashDollar.value].price, amount.value),
       },
       {
         id: 'cardResult',
@@ -67,16 +72,16 @@
         labelId: 'chacoCost',
         detailId: 'chacoDetail',
         name: 'Con débito Banco del Chaco',
-        errors: () => quoteErrors('ptax', 'mep'),
-        cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value),
+        errors: () => quoteErrors('ptax', debitDollar.value),
+        cost: () => debitCost(quotes.ptax.price, quotes[debitDollar.value].price, amount.value),
       },
       {
         id: 'cocosResult',
         labelId: 'cocosCost',
         detailId: 'cocosDetail',
         name: 'Con débito Cocos',
-        errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', 'mep')],
-        cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value, cocosFee.value),
+        errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', debitDollar.value)],
+        cost: () => debitCost(quotes.ptax.price, quotes[debitDollar.value].price, amount.value, cocosFee.value),
       },
     ];
     // Each app is checked on its own, so a bad quote does not affect the others.
@@ -120,13 +125,19 @@
       label.textContent = detail ? `${name}: ${detail}` : name;
       return { item, total };
     }
+    const dollarNames = { official: 'oficial', mep: 'MEP', blue: 'blue' };
     const mark = (...used) => (used.some((quote) => quote?.stale) ? 'Sin actualizar. ' : '');
     function showDetails() {
-      const { official, mep, ptax } = quotes;
+      const { official, ptax } = quotes;
+      const debit = quotes[debitDollar.value];
       const bank = ptax && `Banco Central de Brasil del ${ptax.date}.`;
+      const cash = quotes[cashDollar.value];
+      document.getElementById('dollarDetail').textContent = cash && isPositive(brlPerUsd.value)
+        ? `${mark(cash)}Dólar ${dollarNames[cashDollar.value]} del ${cash.date}.` : '';
       document.getElementById('cardDetail').textContent = official && ptax
         ? `Estimado, incluye 30% de percepción. ${mark(official, ptax)}Dólar oficial del ${official.date}. ${bank}` : '';
-      const dates = mep && ptax ? `${mark(mep, ptax)}Dólar MEP del ${mep.date}. ${bank}` : '';
+      const dates = debit && ptax
+        ? `${mark(debit, ptax)}Dólar ${dollarNames[debitDollar.value]} del ${debit.date}. ${bank}` : '';
       document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;
       // The default fee is a guess until the traveller types one.
       const unconfirmed = localStorage.getItem('cocosFee') === null ? ' (sin confirmar)' : '';
@@ -159,10 +170,16 @@
       localStorage.setItem('rate', rate.value);
       show();
     });
-    for (const [input, key] of [[brlPerUsd, 'brlPerUsd'], [arsPerUsd, 'arsPerUsd']]) {
-      input.value = localStorage.getItem(key) ?? '';
-      input.addEventListener('input', () => {
-        localStorage.setItem(key, input.value);
+    brlPerUsd.value = localStorage.getItem('brlPerUsd') ?? '';
+    brlPerUsd.addEventListener('input', () => {
+      localStorage.setItem('brlPerUsd', brlPerUsd.value);
+      show();
+    });
+    for (const [select, key, initial] of [[cashDollar, 'cashDollar', 'blue'], [debitDollar, 'debitDollar', 'mep']]) {
+      const saved = localStorage.getItem(key);
+      select.value = Object.hasOwn(dollarNames, saved) ? saved : initial;
+      select.addEventListener('input', () => {
+        localStorage.setItem(key, select.value);
         show();
       });
     }
@@ -202,7 +219,7 @@
       localStorage.setItem(`quote.${name}`, JSON.stringify(saved));
     }
     function restore() {
-      for (const name of ['official', 'mep', 'ptax', 'pix']) {
+      for (const name of ['official', 'mep', 'blue', 'ptax', 'pix']) {
         const saved = readSaved(name);
         if (saved) quotes[name] = saved;
       }
@@ -226,6 +243,7 @@
       show();
       load('official', loadDollar('oficial'));
       load('mep', loadDollar('bolsa'));
+      load('blue', loadDollar('blue'));
       load('ptax', loadPtax());
       load('pix', loadPix());
     }

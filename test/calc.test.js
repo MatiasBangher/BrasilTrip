@@ -45,9 +45,14 @@ test('multiplies the rate by the amount', () => {
 });
 
 test('converts reais to dollars and then to pesos', () => {
-  assert.equal(dollarCost('5', '1.500', '12,50'), 3750);
+  assert.equal(dollarCost('5', 1500, '12,50'), 3750);
 });
 
 test('card cost adds the 30% perception to the official dollar cost', () => {
   assert.equal(cardCost(5, 1500, '12,50'), 4875);
+});
+
+test('dollar cost uses a fetched price with three decimals as a number', () => {
+  // 10 reais are 2 dollars, at 999.125 pesos each.
+  assert.equal(dollarCost('5', 999.125, '10'), 1998.25);
 });
