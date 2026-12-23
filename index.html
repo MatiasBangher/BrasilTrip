@@ -86,7 +86,8 @@
       const quote = quotes.pix[key];
       if (!quote) return ['Sin cotización.'];
       if (quote.error) return [quote.error];
-      return isExpired(quote.quotedAt) ? ['Cotización de más de 24 horas.'] : [];
+      // A saved quote shows its cost at any age, marked as not updated.
+      return !quote.stale && isExpired(quote.quotedAt) ? ['Cotización de más de 24 horas.'] : [];
     };
     const pixApps = [
       ['mercadopago', 'Mercado Pago'], ['cocos', 'Cocos'], ['belopix', 'Belo'], ['lemoncashpix', 'Lemon'], ['fiwind', 'Fiwind'],
@@ -119,12 +120,13 @@
       label.textContent = detail ? `${name}: ${detail}` : name;
       return { item, total };
     }
+    const mark = (...used) => (used.some((quote) => quote?.stale) ? 'Sin actualizar. ' : '');
     function showDetails() {
       const { official, mep, ptax } = quotes;
       const bank = ptax && `Banco Central de Brasil del ${ptax.date}.`;
       document.getElementById('cardDetail').textContent = official && ptax
-        ? `Estimado, incluye 30% de percepción. Dólar oficial del ${official.date}. ${bank}` : '';
-      const dates = mep && ptax ? `Dólar MEP del ${mep.date}. ${bank}` : '';
+        ? `Estimado, incluye 30% de percepción. ${mark(official, ptax)}Dólar oficial del ${official.date}. ${bank}` : '';
+      const dates = mep && ptax ? `${mark(mep, ptax)}Dólar MEP del ${mep.date}. ${bank}` : '';
       document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;
       // The default fee is a guess until the traveller types one.
       const unconfirmed = localStorage.getItem('cocosFee') === null ? ' (sin confirmar)' : '';
@@ -134,7 +136,7 @@
     function showPixDetails() {
       for (const [key] of pixApps) {
         document.getElementById(`${key}PixDetail`).textContent = pixErrors(key).length
-          ? '' : `Estimado. Cotización del ${quotes.pix[key].date}.`;
+          ? '' : `Estimado. ${mark(quotes.pix[key])}Cotización del ${quotes.pix[key].date}.`;
       }
     }
     function show() {
@@ -166,22 +168,69 @@
     }
     amount.addEventListener('input', show);
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') show();
+      if (document.visibilityState === 'visible') refresh();
     });
     for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
+    // A quote read from the device stays marked until a new one replaces it.
+    const stale = (quote) => quote && { ...quote, stale: true };
+    const isUsable = (quote) => isPrice(quote?.price) && typeof quote.date === 'string' && quote.date !== '';
+    // Returns undefined for data that is missing or damaged.
+    function readSaved(name) {
+      let saved;
+      try {
+        saved = JSON.parse(localStorage.getItem(`quote.${name}`));
+      } catch {
+        return undefined;
+      }
+      if (name !== 'pix') return isUsable(saved) ? stale(saved) : undefined;
+      const apps = Object.entries(Array.isArray(saved) ? {} : saved ?? {}).filter(([, quote]) => isUsable(quote));
+      return apps.length ? Object.fromEntries(apps.map(([app, quote]) => [app, stale(quote)])) : undefined;
+    }
+    // An app without a usable quote keeps the last one it had.
+    function keepLast(previous, latest) {
+      // One the source delivered already expired is never kept.
+      const isGood = (quote) => quote?.price && (quote.stale || !isExpired(quote.quotedAt));
+      const kept = Object.entries(previous ?? {}).filter(([app, quote]) => isGood(quote) && !latest[app]?.price);
+      return { ...latest, ...Object.fromEntries(kept.map(([app, quote]) => [app, stale(quote)])) };
+    }
+    // Only current quotes are saved, so an expired one does not replace a good one.
+    function save(name, quote) {
+      const current = ([, app]) => app?.stale || !isExpired(app?.quotedAt);
+      const saved = name === 'pix'
+        ? keepLast(readSaved('pix'), Object.fromEntries(Object.entries(quote).filter(current)))
+        : quote;
+      localStorage.setItem(`quote.${name}`, JSON.stringify(saved));
+    }
+    function restore() {
+      for (const name of ['official', 'mep', 'ptax', 'pix']) {
+        const saved = readSaved(name);
+        if (saved) quotes[name] = saved;
+      }
+    }
     // Each quote arrives on its own, so one failure does not take the others with it.
+    // The last quote of each source is kept on the device, to work with no connection.
     function load(name, request) {
-      const save = (quote) => {
+      const update = (quote) => {
         quotes[name] = quote;
         show();
       };
-      request.then(save, () => save(null));
+      request.then((latest) => {
+        const quote = name === 'pix' ? keepLast(quotes.pix, latest) : latest;
+        save(name, quote);
+        update(quote);
+      }, () => update(quotes[name] ?? null));
     }
-    show();
-    load('official', loadDollar('oficial'));
-    load('mep', loadDollar('bolsa'));
-    load('ptax', loadPtax());
-    load('pix', loadPix());
+    // Saved quotes show at once, and the new ones replace them as they arrive.
+    function refresh() {
+      restore();
+      show();
+      load('official', loadDollar('oficial'));
+      load('mep', loadDollar('bolsa'));
+      load('ptax', loadPtax());
+      load('pix', loadPix());
+    }
+    addEventListener('online', refresh);
+    refresh();
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>
