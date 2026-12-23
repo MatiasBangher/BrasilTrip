@@ -73,6 +73,10 @@ select:focus-visible {
   display: none;
 }
 
+#pixTip:empty {
+  display: none;
+}
+
 #options {
   margin: 0 0 2rem;
   padding: 0;

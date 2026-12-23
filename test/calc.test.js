@@ -6,8 +6,8 @@ const vm = require('node:vm');
 
 // calc.js is a plain browser script, so it is evaluated to reach its functions.
 const code = fs.readFileSync(path.join(__dirname, '..', 'calc.js'), 'utf8');
-const { parseNumber, isPositive, cashCost, dollarCost, cardCost } = vm.runInNewContext(
-  `${code}\n;({ parseNumber, isPositive, cashCost, dollarCost, cardCost })`,
+const { parseNumber, isPositive, cashCost, dollarCost, cardCost, suggestPix } = vm.runInNewContext(
+  `${code}\n;({ parseNumber, isPositive, cashCost, dollarCost, cardCost, suggestPix })`,
 );
 
 test('reads comma and dot as decimal separators', () => {
@@ -55,4 +55,24 @@ test('card cost adds the 30% perception to the official dollar cost', () => {
 test('dollar cost uses a fetched price with three decimals as a number', () => {
   // 10 reais are 2 dollars, at 999.125 pesos each.
   assert.equal(dollarCost('5', 999.125, '10'), 1998.25);
+});
+
+test('suggests nothing just under 1%', () => {
+  assert.equal(suggestPix([['cocos', 300]], [['saldo', 297.01]]), undefined);
+});
+
+test('suggests an app exactly 1% cheaper', () => {
+  // Compared as JSON because calc.js runs in another context.
+  assert.equal(JSON.stringify(suggestPix([['cocos', 300]], [['saldo', 297]])), '{"mine":["cocos",300],"other":["saldo",297]}');
+});
+
+test('suggests an app exactly 1% cheaper when the prices have decimals', () => {
+  assert.notEqual(suggestPix([['cocos', 290]], [['saldo', 287.1]]), undefined);
+  assert.notEqual(suggestPix([['cocos', 315]], [['saldo', 311.85]]), undefined);
+});
+
+test('suggests the cheapest of several other apps', () => {
+  const tip = suggestPix([['cocos', 312]], [['prex', 305], ['saldo', 300], ['wayni', 303]]);
+
+  assert.equal(JSON.stringify(tip.other), '["saldo",300]');
 });

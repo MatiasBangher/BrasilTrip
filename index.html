@@ -14,6 +14,7 @@
   <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
   <p id="amountNotice"></p>
   <ol id="options"></ol>
+  <p id="pixTip"></p>
   <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
   <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
   <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
@@ -150,6 +151,36 @@
           ? '' : `Estimado. ${mark(quotes.pix[key])}Cotización del ${quotes.pix[key].date}.`;
       }
     }
+    // An app not listed here is shown as CriptoYa calls it.
+    const otherNames = {
+      saldo: 'Saldo', prex: 'Prex', astropay: 'AstroPay', dolarapp: 'DolarApp', global66: 'Global66',
+      personalpay: 'Personal Pay', ripiopix: 'Ripio', wayni: 'Wayni', caipi: 'Caipi', decrypto: 'Decrypto',
+      satoshitango: 'SatoshiTango', pluscrypto: 'Plus Crypto',
+    };
+    const myApps = new Map(pixApps);
+    // The best app that is not one of mine, when it beats all of them.
+    function showPixTip() {
+      // Only current quotes compete, on both sides.
+      const current = Object.entries(quotes.pix ?? {})
+        .filter(([, quote]) => quote?.price && !quote.stale && !isExpired(quote.quotedAt));
+      const pairs = (apps) => apps.map(([app, quote]) => [app, quote.price]);
+      const tip = suggestPix(
+        pairs(current.filter(([app]) => myApps.has(app))),
+        pairs(current.filter(([app]) => !myApps.has(app))),
+      );
+      const text = () => {
+        const [app, price] = tip.other;
+        const cost = pixCost(price, amount.value);
+        // Subtracted as shown on screen, so the numbers always add up.
+        const saving = Math.round(pixCost(tip.mine[1], amount.value)) - Math.round(cost);
+        // A tiny amount can round both costs to the same peso.
+        if (saving < 1) return '';
+        const name = Object.hasOwn(otherNames, app) ? otherNames[app] : app;
+        return `Con Pix de ${name} pagarías ${pesos(cost)}, ${pesos(saving)} menos que con ${myApps.get(tip.mine[0])}.`
+          + ` Estimado. Cotización del ${quotes.pix[app].date}.`;
+      };
+      document.getElementById('pixTip').textContent = tip && isPositive(amount.value) ? text() : '';
+    }
     function show() {
       amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
       const shown = methods.map(showMethod).sort((a, b) => (a.total < b.total ? -1 : a.total > b.total ? 1 : 0));
@@ -158,6 +189,7 @@
       });
       showDetails();
       showPixDetails();
+      showPixTip();
       options.append(...shown.map(({ item }) => item));
     }
     cocosFee.value = localStorage.getItem('cocosFee') ?? '3';
