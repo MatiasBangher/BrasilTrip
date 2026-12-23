@@ -24,4 +24,15 @@ const cardCost = (brlPerUsd, arsPerUsd, amount) =>
 
 const pixCost = (arsPerBrl, amount) => Number((arsPerBrl * parseNumber(amount)).toFixed(6));
 
+const byPrice = ([, a], [, b]) => a - b;
+
+// The cheapest of the other apps against the cheapest of mine, as [app, price] pairs.
+function suggestPix(mine, others) {
+  const [best] = [...mine].sort(byPrice);
+  const [other] = [...others].sort(byPrice);
+  // At least 1% cheaper, compared without dividing so the exact limit counts.
+  const atLeast = other && best && Number((100 * other[1]).toFixed(6)) <= Number((99 * best[1]).toFixed(6));
+  return atLeast ? { mine: best, other } : undefined;
+}
+
 const isPositive = (text) => parseNumber(text) > 0;

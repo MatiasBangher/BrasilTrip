@@ -1332,3 +1332,100 @@ test('a damaged saved dollar choice falls back to the default', async () => {
     assert.equal(app.text('chacoCost'), 'Con débito Banco del Chaco: $ 4.000', damaged);
   }
 });
+
+// Another app, quoted right now unless a time is given.
+const otherApp = (ask, time = Math.floor(Date.now() / 1000)) => ({ 'BRL-ARS': { ask, bid: ask, time } });
+
+test('suggests Pix with Saldo at $ 3.750, $ 150 less than Cocos, with its quote date and time', async (t) => {
+  atNow(t);
+  const app = await openWithPix(pixQuotes({ saldo: otherApp(300, Date.parse('2026-12-22T18:05:00Z') / 1000) }));
+
+  assert.equal(app.text('pixTip'), 'Con Pix de Saldo pagarías $ 3.750, $ 150 menos que con Cocos. Estimado. Cotización del 22/12/2026, 15:05.');
+  assert.deepEqual(pixRows(app), pixRowsWithout('none', '').slice(0, -1));
+});
+
+test('shows no notice when no other app is at least 1% better', async () => {
+  // Cocos at 312 is my best: 309 is 0,96% cheaper, 312 is the same and 330 is worse.
+  for (const ask of [309, 312, 330]) {
+    const app = await openWithPix(pixQuotes({ saldo: otherApp(ask) }));
+    assert.equal(app.text('pixTip'), '', `Saldo at ${ask}`);
+  }
+});
+
+test('ignores another app whose quote is invalid or older than 24 hours, and suggests the next best', async (t) => {
+  const now = atNow(t);
+  const app = await openWithPix(pixQuotes({
+    prex: otherApp(200, now / 1000 - 24 * 60 * 60 - 1),
+    astropay: otherApp(0),
+    wayni: {},
+    saldo: otherApp(300),
+  }));
+
+  assert.match(app.text('pixTip'), /^Con Pix de Saldo pagarías \$ 3\.750,/);
+});
+
+test('shows no notice with saved quotes that are not updated', async () => {
+  const phone = await phoneWithQuotes({ pix: { body: pixQuotes({ saldo: otherApp(300) }) } });
+
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+  assert.equal(app.text('pixTip'), '');
+});
+
+test('compares only against my apps with a current quote', async (t) => {
+  const now = atNow(t);
+  // Cocos would be the best of mine, but its quote is too old.
+  const app = await openWithPix(pixQuotes({
+    cocos: otherApp(280, now / 1000 - 24 * 60 * 60 - 1),
+    saldo: otherApp(300),
+  }));
+
+  assert.match(app.text('pixTip'), /^Con Pix de Saldo pagarías \$ 3\.750, \$ 200 menos que con Fiwind\./);
+});
+
+test('shows no notice when none of my apps has a cost, or without a valid amount', async () => {
+  const onlyOthers = await openWithPix({ saldo: otherApp(300) });
+  assert.equal(onlyOthers.text('pixTip'), '');
+
+  const app = await openWithPix(pixQuotes({ saldo: otherApp(300) }));
+  for (const amount of ['', '0', 'abc']) {
+    app.type('amount', amount);
+    assert.equal(app.text('pixTip'), '', `amount "${amount}"`);
+  }
+});
+
+test('names an unknown app as CriptoYa calls it', async () => {
+  for (const [key, name] of [['nuevapix', 'nuevapix'], ['global66', 'Global66']]) {
+    const app = await openWithPix(pixQuotes({ [key]: otherApp(300) }));
+    assert.ok(app.text('pixTip').startsWith(`Con Pix de ${name} pagarías`), app.text('pixTip'));
+  }
+});
+
+test('ignores another app left with a saved quote while mine are updated', async () => {
+  const phone = await phoneWithQuotes({ pix: { body: pixQuotes({ saldo: otherApp(300) }) } });
+
+  // The new answer no longer brings Saldo, so the phone keeps its saved quote.
+  const app = openApp(phone, rates().fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.text('cocosPixDetail').includes('Sin actualizar'), false);
+  assert.equal(app.text('pixTip'), '');
+});
+
+test('shows no notice when the saving is less than a peso on screen', async () => {
+  for (const [ask, amount] of [[300, '0,01'], [308, '0,10']]) {
+    const app = await openWithPix(pixQuotes({ saldo: otherApp(ask) }));
+    app.type('amount', amount);
+    assert.equal(app.text('pixTip'), '', `Saldo at ${ask} for ${amount}`);
+  }
+});
+
+test('names an app after an object property as CriptoYa calls it', async () => {
+  const app = await openWithPix(pixQuotes({ toString: otherApp(300) }));
+
+  assert.match(app.text('pixTip'), /^Con Pix de toString pagarías/);
+});
