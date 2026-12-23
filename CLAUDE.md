@@ -25,13 +25,13 @@ Defined in [story #1](docs/stories/01-stack.md). No framework, no build step, no
 
 Entered by hand: ARS to BRL cash (exchanged in Brazil) and USD to BRL cash (exchange house).
 
-ARS per USD is automatic: the user picks official, MEP or blue, separately for USD cash (default blue) and debit (default MEP). See [story #9](docs/stories/09-valor-del-dolar.md).
+ARS per USD is automatic: the user picks official, MEP or blue, separately for USD cash (default blue) and USD in an account (debit and Pix from USD, default MEP). See [story #9](docs/stories/09-valor-del-dolar.md) and [story #11](docs/stories/11-pix-con-dolares.md).
 
 Automatic sources, checked on 2026-12-22 (no API key, CORS `*`):
 
 | Rate | Source | Notes |
 |---|---|---|
-| Pix, ARS per BRL by app | `https://criptoya.com/api/pix` | Unofficial. Use `BRL-ARS.ask`. For Pix from USD, `USD-BRL.bid` is inferred, not documented |
+| Pix, ARS per BRL by app | `https://criptoya.com/api/pix` | Unofficial. Use `BRL-ARS.ask`. For Pix from USD, use `USD-BRL.bid`: inferred, not documented (Cocos had `ask` = `bid` on 2026-12-22) |
 | ARS per USD (official, MEP, blue) | `https://dolarapi.com/v1/dolares` | Unofficial. MEP is `casa: "bolsa"`; use `venta` |
 | BRL per USD | Banco Central do Brasil, PTAX `CotacaoDolarPeriodo` | Official. Use `cotacaoVenda`; approximates the Visa/Mastercard rate |
 
@@ -39,6 +39,7 @@ Estimated costs:
 
 - Card paid in ARS: `BRL / PTAX * official sell rate * 1.30`. The 30% is a tax perception.
 - USD debit: `BRL / PTAX * selected ARS/USD rate * (1 + card fee)`. No 30% perception.
+- Pix from USD in Cocos: `BRL / Cocos USD-BRL.bid * selected ARS/USD rate`. No card fee: none is documented for Pix.
 
 Caveats:
 
