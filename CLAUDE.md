@@ -37,11 +37,13 @@ Automatic sources, checked on 2026-12-22 (no API key, CORS `*`):
 Estimated costs:
 
 - Card paid in ARS: `BRL / PTAX * official sell rate * 1.30`. The 30% is a tax perception.
-- USD debit: `BRL / PTAX * selected ARS/USD rate`. No 30% perception.
+- USD debit: `BRL / PTAX * selected ARS/USD rate * (1 + card fee)`. No 30% perception.
 
 Caveats:
 
 - Check `time` on every CriptoYa quote: some apps return rates that are months old. Never show an outdated rate as current.
-- Conversion charges for Banco del Chaco and Cocos debit cards are unverified.
+- Banco del Chaco debit fee: 0%. Its official fee schedule (file dated 2026-09-30) lists no fee for purchases abroad, only for ATMs.
+- Cocos debit fee: entered by hand, 3% by default. It varies: users reported 0.75% to 3% between 2025-04 and 2026-01. No official figure found (checked 2026-12-22).
+- Banco Voii belongs to Grupo Cocos, but its fee schedule does not cover the Cocos card.
 - Proposed default USD valuation: MEP for debit, blue for cash.
 - External rates are validated before use; an unusable one shows a notice, never a cost.
