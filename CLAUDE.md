@@ -9,6 +9,7 @@ Backlog: [docs/backlog.md](docs/backlog.md)
 ## Expensive decisions
 
 - Works offline using the last fetched rates.
+- A saved rate is shown at any age, marked "Sin actualizar"; a rate the source delivers already expired is never shown or saved.
 - Rates are stored on each device: no accounts, no shared data.
 
 ## Stack
