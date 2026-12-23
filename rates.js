@@ -47,20 +47,22 @@ async function loadPtax() {
 // Checked on every calculation, because the app can stay open for days.
 const isExpired = (quotedAt) => Date.now() - quotedAt > 24 * 60 * 60 * 1000;
 
-async function loadPix() {
-  const quotes = await getJson('https://criptoya.com/api/pix');
+const fetchPix = () => getJson('https://criptoya.com/api/pix');
+
+// Reads one pair of currencies from every app of a CriptoYa answer.
+function readPix(quotes, pair, side) {
   return Object.fromEntries(Object.entries(quotes).map(([app, quote]) => {
-    if (!quote?.['BRL-ARS']) return [app, undefined];
-    const { ask, time } = quote['BRL-ARS'];
+    if (!quote?.[pair]) return [app, undefined];
+    const { [side]: price, time } = quote[pair];
     // CriptoYa gives the time in seconds.
     const quotedAt = new Date(isPrice(time) ? time * 1000 : NaN);
     // The phone clock can be a few minutes behind. A date further ahead is wrong.
     const ahead = quotedAt - Date.now() > 5 * 60 * 1000;
-    if (!isPrice(ask) || Number.isNaN(quotedAt.getTime()) || ahead) return [app, { error: 'Cotización inválida.' }];
+    if (!isPrice(price) || Number.isNaN(quotedAt.getTime()) || ahead) return [app, { error: 'Cotización inválida.' }];
     const date = quotedAt.toLocaleString('es-AR', {
       timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', year: 'numeric',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     });
-    return [app, { price: ask, date, quotedAt }];
+    return [app, { price, date, quotedAt }];
   }));
 }

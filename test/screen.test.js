@@ -811,7 +811,9 @@ test('shows no cost when a dollar date is not a date text', async () => {
 function pixQuotes(changes = {}, time = Math.floor(Date.now() / 1000)) {
   const prices = { mercadopago: 320, cocos: 312, belopix: 328, lemoncashpix: 324, fiwind: 316 };
   const quotes = Object.entries(prices).map(([app, ask]) => [app, { 'BRL-ARS': { ask, bid: ask, time } }]);
-  return { ...Object.fromEntries(quotes), ...changes };
+  const all = Object.fromEntries(quotes);
+  all.cocos['USD-BRL'] = { ask: 4, bid: 4, time };
+  return { ...all, ...changes };
 }
 
 test('shows Pix with each app, sorted from Cocos at $ 3.900 to Belo at $ 4.100', async () => {
@@ -827,9 +829,25 @@ test('shows Pix with each app, sorted from Cocos at $ 3.900 to Belo at $ 4.100',
     'Con Pix de Mercado Pago: $ 4.000',
     'Con Pix de Lemon: $ 4.050',
     'Con Pix de Belo: $ 4.100',
+    'Con Pix de Cocos con dólares: $ 4.688',
     'Con tarjeta en pesos: $ 4.875',
     'Con reales en efectivo: Escribe los pesos por 1 real.',
     'Con dólar billete: Escribe los reales por 1 dólar.',
+  ]);
+});
+
+test('lists Cocos Pix in pesos at $ 3.900, Chaco debit at $ 4.000 and Cocos Pix from dollars at $ 5.000', async () => {
+  const time = Math.floor(Date.now() / 1000);
+  const cocos = { 'BRL-ARS': { ask: 312, time }, 'USD-BRL': { bid: 4, time } };
+  const app = openApp(new Map(), rates({ mep: { venta: 1600 }, pix: { body: pixQuotes({ cocos }) } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  const compared = ['Con Pix de Cocos:', 'Con débito Banco del Chaco:', 'Con Pix de Cocos con dólares:'];
+  assert.deepEqual(app.list({ pix: true }).filter((row) => compared.some((name) => row.startsWith(name))), [
+    'Con Pix de Cocos: $ 3.900',
+    'Con débito Banco del Chaco: $ 4.000',
+    'Con Pix de Cocos con dólares: $ 5.000',
   ]);
 });
 
@@ -847,7 +865,10 @@ test('Pix detail says estimated and gives the date and time of its quote', async
 });
 
 const pixNames = ['Mercado Pago', 'Cocos', 'Belo', 'Lemon', 'Fiwind'];
-const pixRows = (app) => app.list({ pix: true }).filter((row) => row.startsWith('Con Pix de '));
+const fromDollars = 'Con Pix de Cocos con dólares';
+// The Pix apps paid in pesos.
+const pixRows = (app) =>
+  app.list({ pix: true }).filter((row) => row.startsWith('Con Pix de ') && !row.startsWith(fromDollars));
 
 test('shows a loading notice for each app until the quotes arrive', () => {
   const app = openApp();
@@ -939,6 +960,7 @@ test('a failed Pix query leaves only the Pix apps without cost', async () => {
       'Con débito Cocos: $ 3.863',
       'Con tarjeta en pesos: $ 4.875',
       ...pixNames.map((name) => `Con Pix de ${name}: ${failed}`),
+      `${fromDollars}: ${failed}`,
     ], label);
     assert.equal(app.text('cocosPixDetail'), '', label);
   }
@@ -1008,6 +1030,7 @@ test('reopens with no connection and lists Cocos Pix at $ 3.900 and the card at 
     'Con Pix de Mercado Pago: $ 4.000',
     'Con Pix de Lemon: $ 4.050',
     'Con Pix de Belo: $ 4.100',
+    'Con Pix de Cocos con dólares: $ 4.688',
     'Con tarjeta en pesos: $ 4.875',
     'Con reales en efectivo: Escribe los pesos por 1 real.',
     'Con dólar billete: Escribe los reales por 1 dólar.',
@@ -1235,7 +1258,7 @@ test('choosing official for dollar bills shows $ 3.750 and reorders, leaving the
     'Con Pix de Belo: $ 4.100',
     'Con débito Cocos: $ 4.120',
   ];
-  const rest = ['Con tarjeta en pesos: $ 4.875', 'Con reales en efectivo: Escribe los pesos por 1 real.'];
+  const rest = ['Con tarjeta en pesos: $ 4.875', `${fromDollars}: $ 5.000`, 'Con reales en efectivo: Escribe los pesos por 1 real.'];
   assert.deepEqual(app.list({ pix: true }), [...others, 'Con dólar billete: $ 4.250', ...rest]);
 
   app.type('cashDollar', 'official');
@@ -1428,4 +1451,125 @@ test('names an app after an object property as CriptoYa calls it', async () => {
   const app = await openWithPix(pixQuotes({ toString: otherApp(300) }));
 
   assert.match(app.text('pixTip'), /^Con Pix de toString pagarías/);
+});
+
+// Pix from dollars in Cocos.
+test('changing the account dollar updates Cocos Pix from dollars and both debits, not Pix in pesos', async () => {
+  const app = await openWithThreeDollars();
+  const costs = () => ['Con Pix de Cocos con dólares', 'Con débito Banco del Chaco', 'Con débito Cocos', 'Con Pix de Cocos']
+    .map((name) => app.list({ pix: true }).find((row) => row.startsWith(`${name}:`)).split(': ')[1]);
+  assert.deepEqual(costs(), ['$ 5.000', '$ 4.000', '$ 4.120', '$ 3.900']);
+
+  app.type('debitDollar', 'blue');
+
+  assert.deepEqual(costs(), ['$ 5.313', '$ 4.250', '$ 4.378', '$ 3.900']);
+});
+
+test('Cocos Pix from dollars says it is estimated, the dollar type and the date of each quote', async (t) => {
+  atNow(t);
+  const app = await openWithThreeDollars({ blue: blueDate });
+  assert.equal(app.text('cocosUsdPixDetail'), 'Estimado. Dólar MEP del 22/12/2026. Cotización de Cocos del 22/12/2026, 16:00.');
+
+  app.type('debitDollar', 'blue');
+
+  assert.equal(app.text('cocosUsdPixDetail'), 'Estimado. Dólar blue del 20/12/2026. Cotización de Cocos del 22/12/2026, 16:00.');
+});
+
+// Cocos quoted in pesos as usual, with the given quote in dollars.
+const cocosWithUsd = (usd) => pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time: Math.floor(Date.now() / 1000) }, 'USD-BRL': usd } });
+
+// Everything else keeps its cost, and the method in dollars is listed after all of them.
+function assertOnlyFromDollarsFails(app, notice, label) {
+  const rows = app.list({ pix: true });
+  const row = `${fromDollars}: ${notice}`;
+  assert.ok(rows.includes(row), `${label}: ${rows.join(' | ')}`);
+  assert.equal(rows.filter((other) => other.includes('$')).length, 8, label);
+  assert.ok(rows.indexOf(row) >= 8, label);
+  assert.equal(app.text('cocosUsdPixDetail'), '', label);
+}
+
+test('without a Cocos quote in dollars only that method has no cost, and says why', async () => {
+  for (const usd of [undefined, null]) {
+    const app = await openWithPix(cocosWithUsd(usd));
+
+    assertOnlyFromDollarsFails(app, 'Sin cotización.', String(usd));
+  }
+});
+
+test('a Cocos quote in dollars with an invalid price or date has no cost and says why', async () => {
+  const time = Math.floor(Date.now() / 1000);
+  for (const usd of [{ time }, { bid: 0, time }, { bid: '4', time }, { bid: 4 }, { bid: 4, time: time + 3600 }]) {
+    const app = await openWithPix(cocosWithUsd(usd));
+
+    assertOnlyFromDollarsFails(app, 'Cotización inválida.', JSON.stringify(usd));
+  }
+});
+
+test('a Cocos quote in dollars older than 24 hours has no cost, and Pix in pesos keeps its own', async (t) => {
+  const now = atNow(t);
+  const app = await openWithPix(cocosWithUsd({ bid: 4, time: now / 1000 - 24 * 60 * 60 - 1 }));
+
+  assertOnlyFromDollarsFails(app, 'Cotización de más de 24 horas.', 'old');
+  assert.equal(pixRows(app)[0], 'Con Pix de Cocos: $ 3.900');
+});
+
+test('a failed account dollar leaves Cocos Pix from dollars without cost and says why', async () => {
+  const app = await openWithThreeDollars({ mep: { answer: offline } });
+
+  assert.ok(app.list({ pix: true }).includes(`${fromDollars}: ${failed}`));
+  assert.equal(app.text('cocosUsdPixDetail'), '');
+});
+
+test('with no connection shows the saved cost of Cocos Pix from dollars, marked as not updated', async (t) => {
+  const now = atNow(t);
+  const phone = await phoneWithQuotes();
+  t.mock.timers.setTime(now + 25 * 60 * 60 * 1000);
+
+  const app = openApp(phone, offline);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.text('cocosUsdPixCost'), `${fromDollars}: $ 4.688`);
+  assert.equal(app.text('cocosUsdPixDetail'), 'Estimado. Sin actualizar. Dólar MEP del 22/12/2026. Cotización de Cocos del 22/12/2026, 16:00.');
+});
+
+test('a new answer without a usable quote in dollars keeps the saved one, marked', async (t) => {
+  const now = atNow(t);
+  for (const usd of [undefined, { bid: 0, time: now / 1000 }]) {
+    const phone = await phoneWithQuotes();
+    const app = openApp(phone, rates({ pix: { body: cocosWithUsd(usd) } }).fetch);
+    app.type('amount', '12,50');
+    await settle();
+    const label = JSON.stringify(usd);
+
+    assert.equal(app.text('cocosUsdPixCost'), `${fromDollars}: $ 4.688`, label);
+    assert.match(app.text('cocosUsdPixDetail'), /Sin actualizar\./, label);
+    assert.doesNotMatch(app.text('cocosPixDetail'), /Sin actualizar\./, label);
+  }
+});
+
+test('a quote in dollars delivered already expired is never saved', async (t) => {
+  const now = atNow(t);
+  const phone = await phoneWithQuotes();
+  const old = cocosWithUsd({ bid: 5, time: now / 1000 - 25 * 60 * 60 });
+
+  const app = openApp(phone, rates({ pix: { body: old } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+  assert.equal(app.text('cocosUsdPixCost'), `${fromDollars}: Cotización de más de 24 horas.`);
+
+  const reopened = openApp(phone, offline);
+  reopened.type('amount', '12,50');
+  await settle();
+  assert.equal(reopened.text('cocosUsdPixCost'), `${fromDollars}: $ 4.688`);
+});
+
+test('the quote in dollars does not raise or change the better Pix app notice', async () => {
+  const time = Math.floor(Date.now() / 1000);
+  // A price in dollars is a far smaller number than any price in pesos.
+  const usdOnly = await openWithPix(pixQuotes({ saldo: { 'USD-BRL': { bid: 4, time } } }));
+  assert.equal(usdOnly.text('pixTip'), '');
+
+  const app = await openWithPix(pixQuotes({ saldo: { ...otherApp(300), 'USD-BRL': { bid: 9, time } } }));
+  assert.match(app.text('pixTip'), /^Con Pix de Saldo pagarías \$ 3\.750, \$ 150 menos que con Cocos\./);
 });
