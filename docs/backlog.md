@@ -14,3 +14,4 @@
 12. Como viajero, quiero leer el resultado de un vistazo y cargar los datos con una mano, para decidir rápido mientras estoy pagando. Requires: #4
     - Orden: hacerla justo después de la #4, antes de la #5.
     - Diseño: usar la skill `frontend-design`. Los estilos van en `styles.css`, sin librerías, y el archivo se agrega a la lista de `sw.js`.
+13. Como viajero, quiero reconocer cada medio por su logo y ver cuánto más cuesta que el más barato, para elegir sin leer toda la lista. Requires: #4, #12

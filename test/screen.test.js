@@ -28,11 +28,18 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   const elements = new Map();
   const fakeElement = (id) => {
     const listeners = {};
+    let ownText = '';
     return {
       id,
       value: '',
-      textContent: '',
       children: [],
+      // Like the DOM, an element reads as the text of everything inside it.
+      get textContent() {
+        return this.children.length ? this.children.map((child) => child.textContent).join('') : ownText;
+      },
+      set textContent(text) {
+        ownText = text;
+      },
       // Elements created by the app can be found once they are appended.
       append(...nodes) {
         for (const node of nodes) elements.set(node.id, node);
@@ -85,7 +92,7 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
 
   const text = (id) => element(id).textContent;
   // What the traveller reads in the list, from top to bottom.
-  const reading = (item) => (item.children[0] ?? item).textContent;
+  const reading = (item) => item.children.find((child) => child.className === 'label').textContent;
   const rows = () => element('options').children;
   // Pix rows are left out unless a test asks for them.
   const list = ({ pix = false } = {}) => rows().map(reading).filter((row) => pix || !row.startsWith('Con Pix de '));
@@ -110,7 +117,17 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   // The phone recovers the connection.
   const reconnect = () => windowListeners.online?.();
 
-  return { type, tap, focus, comeBack, reconnect, text, list, highlighted, value: (id) => element(id).value };
+  // The parts of a row that go around its label, found by the id of its label.
+  const part = (labelId, className) => rows()
+    .find((item) => item.children.some((child) => child.id === labelId))
+    .children.find((child) => child.className === className);
+  const press = (id) => element(id).click();
+
+  return {
+    type, tap, focus, comeBack, reconnect, text, list, highlighted, part, press,
+    value: (id) => element(id).value,
+    className: (id) => element(id).className,
+  };
 }
 
 test('shows $ 3.500 for 12,50 reais at 280 pesos per real', () => {
@@ -1572,4 +1589,51 @@ test('the quote in dollars does not raise or change the better Pix app notice', 
 
   const app = await openWithPix(pixQuotes({ saldo: { ...otherApp(300), 'USD-BRL': { bid: 9, time } } }));
   assert.match(app.text('pixTip'), /^Con Pix de Saldo pagarías \$ 3\.750, \$ 150 menos que con Cocos\./);
+});
+
+test('shows how much more each method costs than the cheapest one', async () => {
+  const app = openApp(new Map(), blueOnly());
+  app.type('rate', '280');
+  app.type('brlPerUsd', '5');
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.equal(app.part('result', 'difference').textContent, 'El más barato');
+  assert.equal(app.part('dollarResult', 'difference').textContent, '+$ 250');
+  assert.equal(app.part('cardCost', 'difference').textContent, '');
+});
+
+test('marks a row with a saved quote as not updated without opening its detail', async () => {
+  const phone = new Map();
+  openApp(phone, rates().fetch);
+  await settle();
+  const app = openApp(phone, async () => { throw new TypeError('Failed to fetch'); });
+  await settle();
+
+  assert.equal(app.part('cocosPixCost', 'stale').textContent, 'Sin actualizar');
+  assert.equal(app.part('cardCost', 'stale').textContent, 'Sin actualizar');
+  assert.equal(app.part('result', 'stale').textContent, '');
+});
+
+test('dates and sources open and close with their button', () => {
+  const app = openApp();
+
+  app.press('detailsToggle');
+  assert.equal(app.className('options'), 'detailed');
+  assert.equal(app.text('detailsToggle'), 'Ocultar fechas y fuentes');
+  app.press('detailsToggle');
+  assert.equal(app.className('options'), '');
+  assert.equal(app.text('detailsToggle'), 'Ver fechas y fuentes');
+});
+
+test('every method has a logo saved for offline use', () => {
+  const app = openApp();
+  const worker = read('sw.js');
+
+  for (const label of ['result', 'dollarResult', 'cardCost', 'chacoCost', 'cocosCost', 'mercadopagoPixCost',
+    'cocosPixCost', 'belopixPixCost', 'lemoncashpixPixCost', 'fiwindPixCost', 'cocosUsdPixCost']) {
+    const { src } = app.part(label, 'logo');
+    assert.ok(fs.existsSync(path.join(__dirname, '..', src)), src);
+    assert.ok(worker.includes(`'${src}'`), `${src} is not saved by sw.js`);
+  }
 });

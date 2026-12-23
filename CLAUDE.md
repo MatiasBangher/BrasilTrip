@@ -17,6 +17,8 @@ Backlog: [docs/backlog.md](docs/backlog.md)
 Defined in [story #1](docs/stories/01-stack.md). No framework, no build step, no dependencies.
 
 - UI: plain HTML, CSS and JavaScript, installable as a PWA (manifest and service worker).
+- Look: neutral list so the logos keep their colors, papaya header, green only for the cheapest method. Figtree is self-hosted in `fonts/`. See [story #13](docs/stories/13-rediseno-con-logos.md).
+- Every file the screen needs, logos and fonts included, goes in the `sw.js` list or it is missing offline.
 - Storage: `localStorage`.
 - Tests: Node's built-in runner (`node --test`). Keep calculations separate from the UI so they can be tested.
 - Hosting: GitHub Pages from `main`. Requires a public repository on GitHub Free.
