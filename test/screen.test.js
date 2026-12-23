@@ -42,6 +42,7 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
     };
   };
   for (const [, id] of html.matchAll(/id="([^"]+)"/g)) elements.set(id, fakeElement(id));
+  const documentListeners = {};
   const context = vm.createContext({
     fetch,
     Date,
@@ -50,6 +51,8 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
     document: {
       getElementById: (id) => elements.get(id) ?? null,
       createElement: () => fakeElement(''),
+      addEventListener: (type, listener) => (documentListeners[type] = listener),
+      visibilityState: 'visible',
     },
     navigator: {},
     localStorage: {
@@ -74,7 +77,8 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
   // What the traveller reads in the list, from top to bottom.
   const reading = (item) => (item.children[0] ?? item).textContent;
   const rows = () => element('options').children;
-  const list = () => rows().map(reading);
+  // Pix rows are left out unless a test asks for them.
+  const list = ({ pix = false } = {}) => rows().map(reading).filter((row) => pix || !row.startsWith('Con Pix de '));
 
   const highlighted = () => rows().filter((item) => item.className === 'cheapest').map(reading);
 
@@ -90,7 +94,10 @@ function openApp(storage = new Map(), fetch = () => new Promise(() => {})) {
     return element(id).selected;
   };
 
-  return { type, tap, focus, text, list, highlighted, value: (id) => element(id).value };
+  // Returns to the app after it was in the background.
+  const comeBack = () => documentListeners.visibilitychange?.();
+
+  return { type, tap, focus, comeBack, text, list, highlighted, value: (id) => element(id).value };
 }
 
 test('shows $ 3.500 for 12,50 reais at 280 pesos per real', () => {
@@ -477,11 +484,12 @@ test('selects the written amount when its field is reached without a tap', () =>
 });
 
 // Answers like the real sources; each one can be replaced to simulate a failure.
-function rates({ official = {}, mep = {}, ptax = {} } = {}) {
+function rates({ official = {}, mep = {}, ptax = {}, pix = {} } = {}) {
   const json = (body) => ({ ok: true, json: async () => body });
   const requests = [];
   const fetch = async (url, options) => {
     requests.push({ url, options });
+    if (url === 'https://criptoya.com/api/pix') return pix.answer ? pix.answer() : json(pix.body ?? pixQuotes());
     if (url.startsWith('https://dolarapi.com/')) {
       const dollar = url.endsWith('/bolsa') ? mep : official;
       return dollar.answer
@@ -526,7 +534,7 @@ test('uses the latest published PTAX from the last 10 days', async (t) => {
   const ptax = source.requests.find(({ url }) => url.includes('bcb.gov.br')).url;
   assert.match(ptax, /@dataInicial='12-12-2026'&@dataFinalCotacao='12-22-2026'/);
   // The browser's own cache must not answer with an old rate either.
-  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store']);
+  assert.deepEqual(source.requests.map(({ options }) => options?.cache), ['no-store', 'no-store', 'no-store', 'no-store']);
 });
 
 test('shows a loading notice and reorders the list when the rates arrive', async () => {
@@ -783,4 +791,187 @@ test('shows no cost when a dollar date is not a date text', async () => {
 
     for (const id of ['cardCost', 'chacoCost', 'cocosCost']) assert.match(app.text(id), /No se pudieron/, `${id} ${label}`);
   }
+});
+
+// A CriptoYa answer: the price in pesos of 1 real in each app, quoted right now unless a time is given.
+function pixQuotes(changes = {}, time = Math.floor(Date.now() / 1000)) {
+  const prices = { mercadopago: 320, cocos: 312, belopix: 328, lemoncashpix: 324, fiwind: 316 };
+  const quotes = Object.entries(prices).map(([app, ask]) => [app, { 'BRL-ARS': { ask, bid: ask, time } }]);
+  return { ...Object.fromEntries(quotes), ...changes };
+}
+
+test('shows Pix with each app, sorted from Cocos at $ 3.900 to Belo at $ 4.100', async () => {
+  const app = openApp(new Map(), rates({ pix: { body: pixQuotes() } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+
+  assert.deepEqual(app.list({ pix: true }), [
+    'Con débito Banco del Chaco: $ 3.750',
+    'Con débito Cocos: $ 3.863',
+    'Con Pix de Cocos: $ 3.900',
+    'Con Pix de Fiwind: $ 3.950',
+    'Con Pix de Mercado Pago: $ 4.000',
+    'Con Pix de Lemon: $ 4.050',
+    'Con Pix de Belo: $ 4.100',
+    'Con tarjeta en pesos: $ 4.875',
+    'Con reales en efectivo: Escribe los pesos por 1 real.',
+    'Con dólar billete: Escribe los reales por 1 dólar. Escribe los pesos por 1 dólar.',
+  ]);
+});
+
+test('Pix detail says estimated and gives the date and time of its quote', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T19:00:00Z') });
+  const at = (iso) => ({ 'BRL-ARS': { ask: 312, time: Date.parse(iso) / 1000 } });
+  // 02:00 UTC on the 22nd is still the 21st in Argentina.
+  const body = pixQuotes({ cocos: at('2026-12-22T18:05:00Z'), belopix: at('2026-12-22T02:00:00Z') });
+  const app = openApp(new Map(), rates({ pix: { body } }).fetch);
+
+  await settle();
+
+  assert.equal(app.text('cocosPixDetail'), 'Estimado. Cotización del 22/12/2026, 15:05.');
+  assert.equal(app.text('belopixPixDetail'), 'Estimado. Cotización del 21/12/2026, 23:00.');
+});
+
+const pixNames = ['Mercado Pago', 'Cocos', 'Belo', 'Lemon', 'Fiwind'];
+const pixRows = (app) => app.list({ pix: true }).filter((row) => row.startsWith('Con Pix de '));
+
+test('shows a loading notice for each app until the quotes arrive', () => {
+  const app = openApp();
+  app.type('amount', '12,50');
+
+  assert.deepEqual(pixRows(app), pixNames.map((name) => `Con Pix de ${name}: Consultando cotizaciones…`));
+});
+
+// The five apps with their costs for 12,50 reais, one of them replaced by a notice and listed last.
+const pixRowsWithout = (name, notice) => [
+  'Con Pix de Cocos: $ 3.900',
+  'Con Pix de Fiwind: $ 3.950',
+  'Con Pix de Mercado Pago: $ 4.000',
+  'Con Pix de Lemon: $ 4.050',
+  'Con Pix de Belo: $ 4.100',
+].filter((row) => !row.startsWith(`Con Pix de ${name}:`)).concat(`Con Pix de ${name}: ${notice}`);
+
+async function openWithPix(body) {
+  const app = openApp(new Map(), rates({ pix: { body } }).fetch);
+  app.type('amount', '12,50');
+  await settle();
+  return app;
+}
+
+test('an app missing from the answer has no cost, says why and is listed last', async () => {
+  for (const cocos of [undefined, null, {}, { 'USD-BRL': { bid: 5 } }]) {
+    const app = await openWithPix(pixQuotes({ cocos }));
+    const label = JSON.stringify(cocos);
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Sin cotización.'), label);
+    // Nothing with a cost is listed after it.
+    assert.equal(app.list({ pix: true }).filter((row) => row.includes('$')).length, 7, label);
+    assert.ok(app.list({ pix: true }).indexOf('Con Pix de Cocos: Sin cotización.') >= 7, label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('an app with an invalid price or date has no cost and says why', async () => {
+  const time = Math.floor(Date.now() / 1000);
+  const invalid = [
+    { time },
+    { ask: 0, time },
+    { ask: -312, time },
+    { ask: '312', time },
+    { ask: true, time },
+    { ask: [312], time },
+    { ask: 312 },
+    { ask: 312, time: 0 },
+    { ask: 312, time: String(time) },
+    { ask: 312, time: 1e20 },
+  ];
+
+  for (const quote of invalid) {
+    const app = await openWithPix(pixQuotes({ cocos: { 'BRL-ARS': quote } }));
+    const label = JSON.stringify(quote);
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización inválida.'), label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('a quote older than 24 hours has no cost and says why', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const aged = (seconds) => pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time: now / 1000 - seconds } } });
+
+  const exactly = await openWithPix(aged(24 * 60 * 60));
+  assert.equal(pixRows(exactly)[0], 'Con Pix de Cocos: $ 3.900');
+
+  const older = await openWithPix(aged(24 * 60 * 60 + 1));
+  assert.deepEqual(pixRows(older), pixRowsWithout('Cocos', 'Cotización de más de 24 horas.'));
+  assert.equal(older.text('cocosPixDetail'), '');
+});
+
+test('a failed Pix query leaves only the Pix apps without cost', async () => {
+  const failures = {
+    offline: offline,
+    'server error': async () => ({ ok: false, json: async () => pixQuotes() }),
+    'empty body': async () => ({ ok: true, json: async () => null }),
+  };
+
+  for (const [label, answer] of Object.entries(failures)) {
+    const app = await openWithEveryMethod({ pix: { answer } });
+
+    assert.deepEqual(app.list({ pix: true }), [
+      'Con reales en efectivo: $ 3.500',
+      'Con dólar billete: $ 3.750',
+      'Con débito Banco del Chaco: $ 3.750',
+      'Con débito Cocos: $ 3.863',
+      'Con tarjeta en pesos: $ 4.875',
+      ...pixNames.map((name) => `Con Pix de ${name}: ${failed}`),
+    ], label);
+    assert.equal(app.text('cocosPixDetail'), '', label);
+  }
+});
+
+test('a quote dated in the future has no cost and says why', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+
+  // The second one is today's time sent in milliseconds instead of seconds.
+  for (const time of [now / 1000 + 24 * 60 * 60, now]) {
+    const app = await openWithPix(pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time } } }));
+
+    assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización inválida.'), `time ${time}`);
+  }
+});
+
+test('a quote that turns 24 hours old with the app open loses its cost', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const time = now / 1000 - (23 * 60 + 59) * 60;
+  const app = openApp(new Map(), rates({ pix: { body: pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time } } }) } }).fetch);
+  await settle();
+
+  t.mock.timers.setTime(now + 2 * 60 * 1000);
+  app.type('amount', '12,50');
+
+  assert.deepEqual(pixRows(app), pixRowsWithout('Cocos', 'Cotización de más de 24 horas.'));
+  assert.equal(app.text('cocosPixDetail'), '');
+});
+
+test('a quote up to 5 minutes ahead of the phone clock is still valid', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const ahead = (seconds) => pixQuotes({ cocos: { 'BRL-ARS': { ask: 312, time: now / 1000 + seconds } } });
+
+  assert.equal(pixRows(await openWithPix(ahead(5 * 60)))[0], 'Con Pix de Cocos: $ 3.900');
+  assert.deepEqual(pixRows(await openWithPix(ahead(5 * 60 + 1))), pixRowsWithout('Cocos', 'Cotización inválida.'));
+});
+
+test('coming back to the app removes a cost that expired meanwhile', async (t) => {
+  const now = Date.parse('2026-12-22T19:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const app = await openWithPix(pixQuotes({}, now / 1000));
+
+  t.mock.timers.setTime(now + 25 * 60 * 60 * 1000);
+  app.comeBack();
+
+  assert.deepEqual(pixRows(app), pixNames.map((name) => `Con Pix de ${name}: Cotización de más de 24 horas.`));
 });

@@ -22,4 +22,6 @@ const debitCost = (brlPerUsd, arsPerUsd, amount, fee = '0') =>
 const cardCost = (brlPerUsd, arsPerUsd, amount) =>
   Number(((parseNumber(amount) / brlPerUsd) * arsPerUsd * 1.3).toFixed(6));
 
+const pixCost = (arsPerBrl, amount) => Number((arsPerBrl * parseNumber(amount)).toFixed(6));
+
 const isPositive = (text) => parseNumber(text) > 0;

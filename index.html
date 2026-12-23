@@ -79,6 +79,28 @@
         cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value, cocosFee.value),
       },
     ];
+    // Each app is checked on its own, so a bad quote does not affect the others.
+    const pixErrors = (key) => {
+      const errors = quoteErrors('pix');
+      if (errors.length) return errors;
+      const quote = quotes.pix[key];
+      if (!quote) return ['Sin cotización.'];
+      if (quote.error) return [quote.error];
+      return isExpired(quote.quotedAt) ? ['Cotización de más de 24 horas.'] : [];
+    };
+    const pixApps = [
+      ['mercadopago', 'Mercado Pago'], ['cocos', 'Cocos'], ['belopix', 'Belo'], ['lemoncashpix', 'Lemon'], ['fiwind', 'Fiwind'],
+    ];
+    for (const [key, app] of pixApps) {
+      methods.push({
+        id: `${key}PixResult`,
+        labelId: `${key}PixCost`,
+        detailId: `${key}PixDetail`,
+        name: `Con Pix de ${app}`,
+        errors: () => pixErrors(key),
+        cost: () => pixCost(quotes.pix[key].price, amount.value),
+      });
+    }
     const element = (tag, id) => Object.assign(document.createElement(tag), { id });
     // A method with a detail shows it under its cost.
     for (const method of methods) {
@@ -109,6 +131,12 @@
       document.getElementById('cocosDetail').textContent = dates && hasFee()
         ? `Estimado, comisión ${cocosFee.value}%${unconfirmed}. ${dates}` : '';
     }
+    function showPixDetails() {
+      for (const [key] of pixApps) {
+        document.getElementById(`${key}PixDetail`).textContent = pixErrors(key).length
+          ? '' : `Estimado. Cotización del ${quotes.pix[key].date}.`;
+      }
+    }
     function show() {
       amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
       const shown = methods.map(showMethod).sort((a, b) => (a.total < b.total ? -1 : a.total > b.total ? 1 : 0));
@@ -116,6 +144,7 @@
         item.className = index === 0 && total < Infinity ? 'cheapest' : '';
       });
       showDetails();
+      showPixDetails();
       options.append(...shown.map(({ item }) => item));
     }
     cocosFee.value = localStorage.getItem('cocosFee') ?? '3';
@@ -136,6 +165,9 @@
       });
     }
     amount.addEventListener('input', show);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') show();
+    });
     for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
     // Each quote arrives on its own, so one failure does not take the others with it.
     function load(name, request) {
@@ -149,6 +181,7 @@
     load('official', loadDollar('oficial'));
     load('mep', loadDollar('bolsa'));
     load('ptax', loadPtax());
+    load('pix', loadPix());
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>

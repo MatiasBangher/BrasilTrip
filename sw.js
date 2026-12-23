@@ -23,7 +23,7 @@ async function answer(request) {
 }
 
 // An old rate must never pass as current, so rates skip the offline copy.
-const RATES = /^https:\/\/(dolarapi\.com|olinda\.bcb\.gov\.br)\//;
+const RATES = /^https:\/\/(dolarapi\.com|olinda\.bcb\.gov\.br|criptoya\.com)\//;
 
 self.addEventListener('fetch', (event) => {
   if (RATES.test(event.request.url)) return;
