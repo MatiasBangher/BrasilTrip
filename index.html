@@ -4,13 +4,149 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BrasilTrip</title>
+  <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
 </head>
 <body>
   <h1>BrasilTrip</h1>
   <p>Compara cuánto cuesta en pesos cada forma de pago.</p>
+  <p><label for="amount">Monto en reales</label> <input id="amount" inputmode="decimal"></p>
+  <p id="amountNotice"></p>
+  <ol id="options">
+    <li id="result"></li>
+    <li id="dollarResult"></li>
+    <li id="cardResult"><span id="cardCost"></span><small id="cardDetail"></small></li>
+    <li id="chacoResult"><span id="chacoCost"></span><small id="chacoDetail"></small></li>
+    <li id="cocosResult"><span id="cocosCost"></span><small id="cocosDetail"></small></li>
+  </ol>
+  <p><label for="cocosFee">Comisión de Cocos (%)</label> <input id="cocosFee" inputmode="decimal"></p>
+  <p><label for="rate">Pesos por 1 real</label> <input id="rate" inputmode="decimal"></p>
+  <p><label for="brlPerUsd">Reales por 1 dólar</label> <input id="brlPerUsd" inputmode="decimal"></p>
+  <p><label for="arsPerUsd">Pesos por 1 dólar</label> <input id="arsPerUsd" inputmode="decimal"></p>
+  <script src="calc.js"></script>
+  <script src="rates.js"></script>
   <script>
+    const rate = document.getElementById('rate');
+    const amount = document.getElementById('amount');
+    const result = document.getElementById('result');
+    const brlPerUsd = document.getElementById('brlPerUsd');
+    const arsPerUsd = document.getElementById('arsPerUsd');
+    const dollarResult = document.getElementById('dollarResult');
+    const amountNotice = document.getElementById('amountNotice');
+    const options = document.getElementById('options');
+    const pesos = (cost) => `$ ${cost.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
+    const cardResult = document.getElementById('cardResult');
+    const cardLabel = document.getElementById('cardCost');
+    const cardDetail = document.getElementById('cardDetail');
+    const cocosFee = document.getElementById('cocosFee');
+    // A quote is undefined while loading and null when it could not be obtained.
+    const quotes = {};
+    const quoteErrors = (...names) => {
+      if (names.some((name) => quotes[name] === null)) return ['No se pudieron obtener las cotizaciones.'];
+      return names.some((name) => !quotes[name]) ? ['Consultando cotizaciones…'] : [];
+    };
+    const missing = (inputs) => inputs.filter(([input]) => !isPositive(input.value)).map(([, message]) => message);
+    // Unlike the other fields, zero is a valid fee.
+    const hasFee = () => parseNumber(cocosFee.value) >= 0;
+    const methods = [
+      {
+        item: result,
+        name: 'Con reales en efectivo',
+        errors: () => missing([[rate, 'Escribe los pesos por 1 real.']]),
+        cost: () => cashCost(rate.value, amount.value),
+      },
+      {
+        item: dollarResult,
+        name: 'Con dólar billete',
+        errors: () => missing([
+          [brlPerUsd, 'Escribe los reales por 1 dólar.'],
+          [arsPerUsd, 'Escribe los pesos por 1 dólar.'],
+        ]),
+        cost: () => dollarCost(brlPerUsd.value, arsPerUsd.value, amount.value),
+      },
+      {
+        item: cardResult,
+        label: cardLabel,
+        name: 'Con tarjeta en pesos',
+        errors: () => quoteErrors('ptax', 'official'),
+        cost: () => cardCost(quotes.ptax.price, quotes.official.price, amount.value),
+      },
+      {
+        item: document.getElementById('chacoResult'),
+        label: document.getElementById('chacoCost'),
+        name: 'Con débito Banco del Chaco',
+        errors: () => quoteErrors('ptax', 'mep'),
+        cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value),
+      },
+      {
+        item: document.getElementById('cocosResult'),
+        label: document.getElementById('cocosCost'),
+        name: 'Con débito Cocos',
+        errors: () => [...(hasFee() ? [] : ['Escribe la comisión de Cocos.']), ...quoteErrors('ptax', 'mep')],
+        cost: () => debitCost(quotes.ptax.price, quotes.mep.price, amount.value, cocosFee.value),
+      },
+    ];
+    // A method without a cost counts as Infinity, so it sorts after the ones that have one.
+    function showMethod({ item, label = item, name, errors: check, cost }) {
+      const errors = check();
+      const total = !errors.length && isPositive(amount.value) ? cost() : Infinity;
+      const detail = errors.length ? errors.join(' ') : total < Infinity ? pesos(total) : '';
+      label.textContent = detail ? `${name}: ${detail}` : name;
+      return { item, total };
+    }
+    function showDetails() {
+      const { official, mep, ptax } = quotes;
+      const bank = ptax && `Banco Central de Brasil del ${ptax.date}.`;
+      cardDetail.textContent = official && ptax
+        ? `Estimado, incluye 30% de percepción. Dólar oficial del ${official.date}. ${bank}` : '';
+      const dates = mep && ptax ? `Dólar MEP del ${mep.date}. ${bank}` : '';
+      document.getElementById('chacoDetail').textContent = dates && `Estimado, comisión 0%. ${dates}`;
+      // The default fee is a guess until the traveller types one.
+      const unconfirmed = localStorage.getItem('cocosFee') === null ? ' (sin confirmar)' : '';
+      document.getElementById('cocosDetail').textContent = dates && hasFee()
+        ? `Estimado, comisión ${cocosFee.value}%${unconfirmed}. ${dates}` : '';
+    }
+    function show() {
+      amountNotice.textContent = isPositive(amount.value) ? '' : 'Escribe un monto mayor que cero.';
+      const shown = methods.map(showMethod).sort((a, b) => (a.total < b.total ? -1 : a.total > b.total ? 1 : 0));
+      shown.forEach(({ item, total }, index) => {
+        item.className = index === 0 && total < Infinity ? 'cheapest' : '';
+      });
+      showDetails();
+      options.append(...shown.map(({ item }) => item));
+    }
+    cocosFee.value = localStorage.getItem('cocosFee') ?? '3';
+    cocosFee.addEventListener('input', () => {
+      localStorage.setItem('cocosFee', cocosFee.value);
+      show();
+    });
+    rate.value = localStorage.getItem('rate') ?? '';
+    rate.addEventListener('input', () => {
+      localStorage.setItem('rate', rate.value);
+      show();
+    });
+    for (const [input, key] of [[brlPerUsd, 'brlPerUsd'], [arsPerUsd, 'arsPerUsd']]) {
+      input.value = localStorage.getItem(key) ?? '';
+      input.addEventListener('input', () => {
+        localStorage.setItem(key, input.value);
+        show();
+      });
+    }
+    amount.addEventListener('input', show);
+    for (const type of ['click', 'focus']) amount.addEventListener(type, () => amount.select());
+    // Each quote arrives on its own, so one failure does not take the others with it.
+    function load(name, request) {
+      const save = (quote) => {
+        quotes[name] = quote;
+        show();
+      };
+      request.then(save, () => save(null));
+    }
+    show();
+    load('official', loadDollar('oficial'));
+    load('mep', loadDollar('bolsa'));
+    load('ptax', loadPtax());
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
 </body>

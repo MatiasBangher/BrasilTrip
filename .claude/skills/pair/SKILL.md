@@ -60,7 +60,16 @@ Change anything or continue with "<next test>"?
 When the list is green:
 
 - Let's verify together the criteria marked as **manual verification**.
-- Suggest a review by the `story-reviewer` subagent; don't review your own code. If I agree, pass it the full story block (criteria, plan, "Out of scope"), then show me its findings and wait: I decide what gets fixed.
+- Don't review your own code. When the manual checks I can do now are finished, open an independent review in Antigravity without asking. Run this once per story, from the project root, with the real story path:
+
+  ```bash
+  "${ORCA_CLI_COMMAND:-orca}" agent launch --agent antigravity --model gemini-4-neon-high --focus --json --prompt '/story-review docs/stories/<file>.md'
+  ```
+
+  - Launch it before the commit, and don't put your own suspicions in the prompt.
+  - Then tell me it is open and **stop**. Don't change any file until I bring you its findings.
+  - Reproduce each finding with a failing test before fixing it. If you can't reproduce it, tell me. I decide what gets fixed.
+  - If the launch fails, show me the error and offer the `story-reviewer` subagent instead. Don't retry blindly: the tab may already be open.
 - If something repeats or looks messy, **suggest** the refactor; I decide. Refactor only with tests green, and never mixed with new functionality.
 - If we made a decision that applies to the whole project, propose a line for the project's agent instructions file.
 

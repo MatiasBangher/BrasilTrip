@@ -1,4 +1,4 @@
-const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const FILES = ['./', 'index.html', 'calc.js', 'rates.js', 'styles.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open('brasiltrip').then((cache) => cache.addAll(FILES)));
@@ -22,6 +22,10 @@ async function answer(request) {
   return (await caches.match(request)) ?? network;
 }
 
+// An old rate must never pass as current, so rates skip the offline copy.
+const RATES = /^https:\/\/(dolarapi\.com|olinda\.bcb\.gov\.br)\//;
+
 self.addEventListener('fetch', (event) => {
+  if (RATES.test(event.request.url)) return;
   event.respondWith(answer(event.request));
 });

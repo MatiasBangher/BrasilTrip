@@ -54,9 +54,10 @@ test('first visit saves every file of the initial screen', async () => {
   await worker.install();
 
   assert.match(read('index.html'), /navigator\.serviceWorker\.register\('sw\.js'\)/);
+  assert.match(read('index.html'), /<link rel="stylesheet" href="styles\.css">/);
   assert.deepEqual(
     [...worker.saved.keys()].sort(),
-    ['./', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest'],
+    ['./', 'calc.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'rates.js', 'styles.css'],
   );
 });
 
@@ -130,4 +131,16 @@ test('a saved screen opens when the server answers with an error', async () => {
 
   assert.equal(await worker.open('./'), 'v1 of ./');
   assert.equal(await worker.open('other'), 'error page of other');
+});
+
+test('never saves or serves rates from the offline copy', async () => {
+  const worker = loadServiceWorker();
+  await worker.install();
+  const urls = ['https://dolarapi.com/v1/dolares/oficial', 'https://olinda.bcb.gov.br/olinda/servico/PTAX'];
+  for (const url of urls) assert.equal(await worker.open(url), `v1 of ${url}`);
+  for (const url of urls) assert.equal(worker.saved.has(url), false, url);
+
+  worker.network.online = false;
+
+  for (const url of urls) await assert.rejects(worker.open(url), /Failed to fetch/);
 });
