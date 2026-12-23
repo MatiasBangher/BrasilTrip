@@ -21,7 +21,7 @@
   <p><label for="cashDollar">Valor del dólar billete</label> <select id="cashDollar">
     <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
   </select></p>
-  <p><label for="debitDollar">Valor del dólar para débito</label> <select id="debitDollar">
+  <p><label for="debitDollar">Valor de tus dólares en cuenta</label> <select id="debitDollar">
     <option value="official">Oficial</option><option value="mep">MEP</option><option value="blue">Blue</option>
   </select></p>
   <script src="calc.js"></script>
@@ -86,10 +86,11 @@
       },
     ];
     // Each app is checked on its own, so a bad quote does not affect the others.
-    const pixErrors = (key) => {
-      const errors = quoteErrors('pix');
+    // Quotes in dollars are kept apart, so they never compete with the ones in pesos.
+    const pixErrors = (key, source = 'pix') => {
+      const errors = quoteErrors(source);
       if (errors.length) return errors;
-      const quote = quotes.pix[key];
+      const quote = quotes[source][key];
       if (!quote) return ['Sin cotización.'];
       if (quote.error) return [quote.error];
       // A saved quote shows its cost at any age, marked as not updated.
@@ -108,6 +109,19 @@
         cost: () => pixCost(quotes.pix[key].price, amount.value),
       });
     }
+    const pixUsdErrors = () => {
+      const errors = quoteErrors('pixUsd', debitDollar.value);
+      return errors.length ? errors : pixErrors('cocos', 'pixUsd');
+    };
+    methods.push({
+      id: 'cocosUsdPixResult',
+      labelId: 'cocosUsdPixCost',
+      detailId: 'cocosUsdPixDetail',
+      name: 'Con Pix de Cocos con dólares',
+      errors: () => pixUsdErrors(),
+      // Same calculation as a debit with no fee: none is documented for Pix.
+      cost: () => debitCost(quotes.pixUsd.cocos.price, quotes[debitDollar.value].price, amount.value),
+    });
     const element = (tag, id) => Object.assign(document.createElement(tag), { id });
     // A method with a detail shows it under its cost.
     for (const method of methods) {
@@ -151,6 +165,14 @@
           ? '' : `Estimado. ${mark(quotes.pix[key])}Cotización del ${quotes.pix[key].date}.`;
       }
     }
+    function showPixUsdDetail() {
+      const usable = !pixUsdErrors().length;
+      const debit = quotes[debitDollar.value];
+      const quote = usable && quotes.pixUsd.cocos;
+      document.getElementById('cocosUsdPixDetail').textContent = usable
+        ? `Estimado. ${mark(debit, quote)}Dólar ${dollarNames[debitDollar.value]} del ${debit.date}. Cotización de Cocos del ${quote.date}.`
+        : '';
+    }
     // An app not listed here is shown as CriptoYa calls it.
     const otherNames = {
       saldo: 'Saldo', prex: 'Prex', astropay: 'AstroPay', dolarapp: 'DolarApp', global66: 'Global66',
@@ -189,6 +211,7 @@
       });
       showDetails();
       showPixDetails();
+      showPixUsdDetail();
       showPixTip();
       options.append(...shown.map(({ item }) => item));
     }
@@ -223,6 +246,8 @@
     // A quote read from the device stays marked until a new one replaces it.
     const stale = (quote) => quote && { ...quote, stale: true };
     const isUsable = (quote) => isPrice(quote?.price) && typeof quote.date === 'string' && quote.date !== '';
+    // Pix quotes come by app, unlike the others.
+    const isPix = (name) => name.startsWith('pix');
     // Returns undefined for data that is missing or damaged.
     function readSaved(name) {
       let saved;
@@ -231,7 +256,7 @@
       } catch {
         return undefined;
       }
-      if (name !== 'pix') return isUsable(saved) ? stale(saved) : undefined;
+      if (!isPix(name)) return isUsable(saved) ? stale(saved) : undefined;
       const apps = Object.entries(Array.isArray(saved) ? {} : saved ?? {}).filter(([, quote]) => isUsable(quote));
       return apps.length ? Object.fromEntries(apps.map(([app, quote]) => [app, stale(quote)])) : undefined;
     }
@@ -245,13 +270,13 @@
     // Only current quotes are saved, so an expired one does not replace a good one.
     function save(name, quote) {
       const current = ([, app]) => app?.stale || !isExpired(app?.quotedAt);
-      const saved = name === 'pix'
-        ? keepLast(readSaved('pix'), Object.fromEntries(Object.entries(quote).filter(current)))
+      const saved = isPix(name)
+        ? keepLast(readSaved(name), Object.fromEntries(Object.entries(quote).filter(current)))
         : quote;
       localStorage.setItem(`quote.${name}`, JSON.stringify(saved));
     }
     function restore() {
-      for (const name of ['official', 'mep', 'blue', 'ptax', 'pix']) {
+      for (const name of ['official', 'mep', 'blue', 'ptax', 'pix', 'pixUsd']) {
         const saved = readSaved(name);
         if (saved) quotes[name] = saved;
       }
@@ -264,7 +289,7 @@
         show();
       };
       request.then((latest) => {
-        const quote = name === 'pix' ? keepLast(quotes.pix, latest) : latest;
+        const quote = isPix(name) ? keepLast(quotes[name], latest) : latest;
         save(name, quote);
         update(quote);
       }, () => update(quotes[name] ?? null));
@@ -277,7 +302,9 @@
       load('mep', loadDollar('bolsa'));
       load('blue', loadDollar('blue'));
       load('ptax', loadPtax());
-      load('pix', loadPix());
+      const pix = fetchPix();
+      load('pix', pix.then((answer) => readPix(answer, 'BRL-ARS', 'ask')));
+      load('pixUsd', pix.then((answer) => readPix({ cocos: answer.cocos }, 'USD-BRL', 'bid')));
     }
     addEventListener('online', refresh);
     refresh();
